@@ -12,11 +12,17 @@ import {
   type AppearanceSettings,
 } from "../lib/appearance";
 import {
+  onThisDayMonthDays,
+  randomOffset,
+  zonedDateParts,
+} from "../lib/enhancements";
+import {
   archiveMonthsFromTimestamps,
   decodeCursor,
   decodePhotoCursor,
   encodeCursor,
   encodePhotoCursor,
+  zonedDayRange,
   type ArchiveMonth,
 } from "../lib/util";
 import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings } from "../types";
@@ -332,6 +338,127 @@ export async function listAllPostsForExport(env: Env): Promise<PostWithMedia[]> 
     byPost.set(row.post_id, list);
   }
   return postRows.results.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
+}
+
+/**
+ * On this day (21.7): posts from prior years on today's month/day in
+ * the site timezone (backdated created_at counts). Each prior year is
+ * one indexed created_at range, never a full scan; visitors get
+ * public only, private same-day posts are admin-only and never leak
+ * through presence or counts. Feb 29口径 lives in enhancements.ts.
+ */
+export async function listOnThisDay(
+  env: Env,
+  includePrivate = false,
+  timeZone = "Asia/Shanghai",
+  now = Date.now(),
+  limit = 5,
+): Promise<PostWithMedia[]> {
+  let today;
+  try {
+    today = zonedDateParts(now, timeZone);
+  } catch {
+    today = zonedDateParts(now, "Asia/Shanghai");
+    timeZone = "Asia/Shanghai";
+  }
+  const earliest = await env.DB.prepare(
+    `SELECT MIN(created_at) AS min_at FROM posts WHERE deleted_at IS NULL${
+      includePrivate ? "" : " AND visibility = 'public'"
+    }`,
+  ).first<{ min_at: number | null }>();
+  if (!earliest?.min_at) return [];
+  const firstYear = zonedDateParts(earliest.min_at, timeZone).year;
+  const ranges: { start: number; end: number }[] = [];
+  for (let year = today.year - 1; year >= Math.max(firstYear, 2000); year--) {
+    for (const pair of onThisDayMonthDays(today, year)) {
+      const range = zonedDayRange(year, pair.month, pair.day, timeZone);
+      if (range) ranges.push(range);
+    }
+  }
+  if (ranges.length === 0) return [];
+  const clauses = ranges.map(() => "(created_at >= ? AND created_at < ?)").join(" OR ");
+  const rows = await env.DB.prepare(
+    `SELECT * FROM posts
+     WHERE deleted_at IS NULL${includePrivate ? "" : " AND visibility = 'public'"}
+       AND (${clauses})
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
+  )
+    .bind(...ranges.flatMap((r) => [r.start, r.end]), limit)
+    .all<PostRow>();
+  return attachMedia(env, rows.results);
+}
+
+/** Visible post count for the random entry (viewer-scoped, 21.8). */
+export async function countVisiblePosts(env: Env, includePrivate = false): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM posts WHERE deleted_at IS NULL${
+      includePrivate ? "" : " AND visibility = 'public'"
+    }`,
+  ).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/**
+ * Random post (21.8): server-side pick after visibility filtering —
+ * the full list is never sent to the client. excludeId avoids an
+ * immediate repeat when more than one post is visible.
+ */
+export async function getRandomPostId(
+  env: Env,
+  includePrivate = false,
+  excludeId?: string | null,
+): Promise<string | null> {
+  const total = await countVisiblePosts(env, includePrivate);
+  if (total === 0) return null;
+  const exclude = excludeId && total > 1 ? excludeId : null;
+  const pool = exclude ? total - 1 : total;
+  const unit = crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+  const offset = randomOffset(pool, unit);
+  const row = await env.DB.prepare(
+    `SELECT id FROM posts
+     WHERE deleted_at IS NULL${includePrivate ? "" : " AND visibility = 'public'"}
+     ${exclude ? "AND id != ?" : ""}
+     ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ?`,
+  )
+    .bind(...(exclude ? [exclude, offset] : [offset]))
+    .first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/**
+ * Finalize soft-deleted posts whose undo window has expired (21.4):
+ * only now are their media marked deleting for the existing cleanup
+ * compensation. Safe to call repeatedly / from maintenance.
+ */
+export async function finalizeExpiredDeletes(
+  env: Env,
+  now = Date.now(),
+): Promise<number> {
+  const rows = await env.DB.prepare(
+    `SELECT id FROM posts
+     WHERE deleted_at IS NOT NULL AND delete_undo_until IS NOT NULL
+       AND delete_undo_until <= ? LIMIT 100`,
+  )
+    .bind(now)
+    .all<{ id: string }>();
+  for (const row of rows.results) {
+    const media = await env.DB.prepare(
+      "SELECT id FROM media WHERE post_id = ? AND status IN ('pending', 'ready', 'failed')",
+    )
+      .bind(row.id)
+      .all<{ id: string }>();
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE posts SET delete_undo_until = NULL, delete_prev_updated_at = NULL WHERE id = ?",
+      ).bind(row.id),
+      ...media.results.map((m) =>
+        env.DB.prepare(
+          "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ?",
+        ).bind(now, m.id),
+      ),
+    ]);
+  }
+  return rows.results.length;
 }
 
 export async function getSiteStats(env: Env): Promise<{
@@ -680,8 +807,13 @@ export async function runCleanup(env: Env): Promise<{
   cleanupRemaining: number;
   orphansRemoved: number;
   legacyBackgroundKeysRemoved: number;
+  deletesFinalized: number;
 }> {
   const now = Date.now();
+  const deletesFinalized = await finalizeExpiredDeletes(env, now).catch((error) => {
+    console.error("Finalize expired deletes failed", { error: String(error) });
+    return 0;
+  });
   const legacyBackgroundKeysRemoved = await sweepLegacyBackground(env).catch(
     (error) => {
       console.error("Legacy background sweep failed", { error: String(error) });
@@ -793,5 +925,6 @@ export async function runCleanup(env: Env): Promise<{
     cleanupRemaining: remaining?.n ?? 0,
     orphansRemoved,
     legacyBackgroundKeysRemoved,
+    deletesFinalized,
   };
 }

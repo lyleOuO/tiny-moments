@@ -7,6 +7,7 @@ import {
   validateSiteAsset,
 } from "../lib/images";
 import { normalizeAppearance } from "../lib/appearance";
+import { canUndoDelete, deleteUndoUntil, DELETE_UNDO_WINDOW_MS } from "../lib/enhancements";
 import { renderMarkdown } from "../lib/markdown";
 import {
   decodeCursor,
@@ -30,6 +31,7 @@ import {
 } from "../middleware/auth";
 import {
   deleteMediaObjects,
+  finalizeExpiredDeletes,
   deleteR2OrQueue,
   getPost,
   getSettings,
@@ -606,13 +608,7 @@ api.post("/posts/:id/pin", requireAdminApi, async (c) => {
   return ok(c, serializePost(post!));
 });
 
-async function handleDeletePost(c: AppContext): Promise<Response> {
-  const postId = c.req.param("id") ?? "";
-  const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
-    .bind(postId)
-    .first<PostRow>();
-  if (!post) return fail(c, 404, "not_found", "动态不存在。");
-  if (post.deleted_at) return ok(c, { deleted: true, id: post.id }); // idempotent
+async function finalizePostDelete(c: AppContext, postId: string): Promise<void> {
   const now = Date.now();
   const media = await c.env.DB.prepare(
     "SELECT id FROM media WHERE post_id = ? AND status IN ('pending', 'ready', 'failed')",
@@ -620,22 +616,119 @@ async function handleDeletePost(c: AppContext): Promise<Response> {
     .bind(postId)
     .all<{ id: string }>();
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(
-      now,
-      now,
-      postId,
-    ),
+    c.env.DB.prepare(
+      "UPDATE posts SET delete_undo_until = NULL, delete_prev_updated_at = NULL WHERE id = ?",
+    ).bind(postId),
     ...media.results.map((m) =>
       c.env.DB.prepare(
         "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ?",
       ).bind(now, m.id),
     ),
   ]);
-  // Hidden immediately; R2 objects are removed by the maintenance pass.
+}
+
+/**
+ * Delete a post. Web admin deletes (21.4) soft-hide immediately and
+ * keep media untouched for the ~8s undo window; API v1 deletes keep
+ * the pre-21.4 semantics (media marked deleting at once), per PRD.
+ */
+async function handleDeletePost(
+  c: AppContext,
+  opts: { undoable?: boolean } = {},
+): Promise<Response> {
+  const postId = c.req.param("id") ?? "";
+  const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+    .bind(postId)
+    .first<PostRow>();
+  if (!post) return fail(c, 404, "not_found", "动态不存在。");
+  const now = Date.now();
+  if (post.deleted_at) {
+    if (
+      opts.undoable &&
+      canUndoDelete(post.deleted_at, post.delete_undo_until ?? null, now)
+    ) {
+      return ok(c, {
+        deleted: true,
+        id: post.id,
+        undo_until: post.delete_undo_until,
+        undo_window_ms: DELETE_UNDO_WINDOW_MS,
+      });
+    }
+    if (post.delete_undo_until && post.delete_undo_until <= now) {
+      await finalizePostDelete(c, postId);
+    }
+    return ok(c, { deleted: true, id: post.id }); // idempotent
+  }
+  if (opts.undoable) {
+    const undoUntil = deleteUndoUntil(now);
+    await c.env.DB.prepare(
+      `UPDATE posts SET deleted_at = ?, updated_at = ?,
+         delete_undo_until = ?, delete_prev_updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+    )
+      .bind(now, now, undoUntil, post.updated_at, postId)
+      .run();
+    return ok(c, {
+      deleted: true,
+      id: post.id,
+      undo_until: undoUntil,
+      undo_window_ms: DELETE_UNDO_WINDOW_MS,
+    });
+  }
+  await c.env.DB.prepare("UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ?")
+    .bind(now, now, postId)
+    .run();
+  await finalizePostDelete(c, postId);
   return ok(c, { deleted: true, id: post.id });
 }
 
-api.delete("/posts/:id", requireAdminApi, (c) => handleDeletePost(c));
+api.delete("/posts/:id", requireAdminApi, (c) =>
+  handleDeletePost(c, { undoable: true }),
+);
+
+/** Undo a web delete inside its window (21.4); admin session + CSRF. */
+api.post("/posts/:id/restore", requireAdminApi, async (c) => {
+  const postId = c.req.param("id") ?? "";
+  const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+    .bind(postId)
+    .first<PostRow>();
+  if (!post) return fail(c, 404, "not_found", "动态不存在。");
+  if (!post.deleted_at) return ok(c, { restored: true, id: post.id });
+  const now = Date.now();
+  if (!canUndoDelete(post.deleted_at, post.delete_undo_until ?? null, now)) {
+    await finalizeExpiredDeletes(c.env, now);
+    return fail(c, 409, "undo_expired", "撤销时间已过，这篇动态已删除。");
+  }
+  const damaged = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM media WHERE post_id = ? AND status IN ('deleting', 'deleted')",
+  )
+    .bind(postId)
+    .first<{ n: number }>();
+  if ((damaged?.n ?? 0) > 0) {
+    return fail(c, 409, "undo_conflict", "图片已进入清理，无法撤销删除。");
+  }
+  await c.env.DB.prepare(
+    `UPDATE posts SET deleted_at = NULL, delete_undo_until = NULL,
+       updated_at = ?, delete_prev_updated_at = NULL
+     WHERE id = ? AND deleted_at IS NOT NULL AND delete_undo_until >= ?`,
+  )
+    .bind(post.delete_prev_updated_at ?? post.updated_at, postId, now)
+    .run();
+  const restored = await getPost(c.env, postId, true);
+  if (!restored) return fail(c, 409, "undo_conflict", "撤销失败，请刷新后重试。");
+  return ok(c, { restored: true, id: post.id, post: serializePost(restored) });
+});
+
+/** Dismiss/expire the undo toast: deletion becomes final now (21.4). */
+api.post("/posts/:id/delete-finalize", requireAdminApi, async (c) => {
+  const postId = c.req.param("id") ?? "";
+  const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+    .bind(postId)
+    .first<PostRow>();
+  if (!post) return fail(c, 404, "not_found", "动态不存在。");
+  if (post.deleted_at) await finalizePostDelete(c, postId);
+  return ok(c, { deleted: true, finalized: true, id: post.id });
+});
 
 // ---------------------------------------------------------------- media
 

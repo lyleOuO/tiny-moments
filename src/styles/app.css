@@ -1960,6 +1960,174 @@
   }
 }
 
+  /* ---- Chapter 21 first batch (2026-12-29) ----------------------- */
+  .tm-discovery {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--tm-space-1);
+  }
+  .tm-random-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    padding-inline: var(--tm-space-2);
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .tm-random-link:hover { color: var(--tm-primary); }
+  .tm-on-this-day {
+    margin-top: var(--tm-space-2);
+    padding: var(--tm-space-3) var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: 18px;
+    background: var(--tm-surface);
+    box-shadow: var(--tm-card-shadow);
+  }
+  .tm-on-this-day-title {
+    font-size: var(--tm-text-sm);
+    font-weight: 700;
+    color: var(--tm-primary);
+  }
+  .tm-on-this-day-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: var(--tm-space-1);
+  }
+  .tm-on-this-day-item {
+    display: flex;
+    align-items: center;
+    gap: var(--tm-space-3);
+    min-height: var(--tm-touch-target);
+    padding-block: var(--tm-space-2);
+    color: var(--tm-text);
+    text-decoration: none;
+  }
+  .tm-on-this-day-item + .tm-on-this-day-item { border-top: 1px solid var(--tm-border); }
+  .tm-on-this-day-thumb {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--tm-radius-md);
+    object-fit: cover;
+  }
+  .tm-on-this-day-body { display: flex; min-width: 0; flex-direction: column; }
+  .tm-on-this-day-meta { color: var(--tm-text-muted); font-size: var(--tm-text-sm); }
+  .tm-on-this-day-excerpt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.55;
+  }
+  .tm-detail-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--tm-space-2);
+  }
+  .tm-detail-actions { display: inline-flex; align-items: center; gap: var(--tm-space-1); }
+  .tm-detail-admin-link,
+  .tm-detail-delete {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    padding-inline: var(--tm-space-2);
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .tm-detail-admin-link { color: var(--tm-primary); }
+  .tm-detail-delete { color: var(--tm-danger); }
+  .tm-delete-dialog {
+    width: min(92vw, 420px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-lg);
+    background: var(--tm-surface);
+    color: var(--tm-text);
+    box-shadow: var(--tm-shadow-md);
+  }
+  .tm-delete-dialog::backdrop { background: rgb(5 3 21 / 0.45); }
+  .tm-delete-dialog-box { padding: var(--tm-space-5); }
+  .tm-delete-dialog-box h3 { font-size: var(--tm-text-lg); font-weight: 700; }
+  .tm-delete-dialog-box p { margin-top: var(--tm-space-3); line-height: 1.6; }
+  .tm-delete-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--tm-space-2);
+    margin-top: var(--tm-space-4);
+  }
+  .tm-delete-toasts {
+    position: fixed;
+    left: max(var(--tm-space-4), env(safe-area-inset-left));
+    right: max(var(--tm-space-4), env(safe-area-inset-right));
+    /* Above the mobile admin bottom nav + safe area (21.4). */
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--tm-space-2);
+    pointer-events: none;
+  }
+  .tm-delete-toast {
+    display: flex;
+    align-items: center;
+    gap: var(--tm-space-3);
+    max-width: 100%;
+    padding: var(--tm-space-2) var(--tm-space-3) var(--tm-space-2) var(--tm-space-4);
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-text);
+    color: var(--tm-bg);
+    box-shadow: var(--tm-shadow-md);
+    font-size: var(--tm-text-sm);
+    pointer-events: auto;
+  }
+  .tm-delete-toast-text { min-width: 0; }
+  .tm-delete-toast-undo,
+  .tm-delete-toast-close {
+    flex: none;
+    min-height: var(--tm-touch-target);
+    padding-inline: var(--tm-space-2);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tm-delete-toast-undo { color: var(--tm-secondary); }
+  .tm-delete-toast-close { opacity: 0.75; font-weight: 500; }
+  .tm-editor-count {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    white-space: nowrap;
+  }
+  .tm-editor-count.is-full,
+  #photo-count.is-full { color: var(--tm-warning); font-weight: 700; }
+  /* Lightbox counter (21.5): top-left pill, clear of close/zoom at
+     top-right and of the photo-wall caption at the bottom. */
+  .pswp__counter {
+    top: max(var(--tm-space-3), env(safe-area-inset-top));
+    left: max(var(--tm-space-3), env(safe-area-inset-left));
+    height: auto;
+    margin: 0;
+    padding: 2px 10px;
+    border-radius: var(--tm-radius-full);
+    background: rgb(0 0 0 / 0.45);
+    color: #fff;
+    font-size: var(--tm-text-sm);
+    line-height: 1.6;
+    text-shadow: none;
+  }
+
 /* Respect reduced-motion: no non-essential transitions (PRD 13.2). */
 @media (prefers-reduced-motion: reduce) {
   /* Locate highlight: no fade animation at all — a brief static wash

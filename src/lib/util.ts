@@ -263,6 +263,27 @@ function zonedMonthStartUtc(year: number, month: number, timeZone: string): numb
   return start;
 }
 
+/** Half-open epoch range for one site-timezone calendar day. */
+export function zonedDayRange(
+  year: number,
+  month: number,
+  day: number,
+  timeZone = "Asia/Shanghai",
+): { start: number; end: number } | null {
+  try {
+    const startGuess = Date.UTC(year, month - 1, day);
+    let start = startGuess - timeZoneOffsetMs(startGuess, timeZone);
+    start = startGuess - timeZoneOffsetMs(start, timeZone);
+    const next = new Date(Date.UTC(year, month - 1, day + 1));
+    const endGuess = Date.UTC(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate());
+    let end = endGuess - timeZoneOffsetMs(endGuess, timeZone);
+    end = endGuess - timeZoneOffsetMs(end, timeZone);
+    return { start, end };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Half-open epoch range [start, end) covering one site-timezone calendar
  * month, so archive filtering/counting never depends on the viewer's zone.

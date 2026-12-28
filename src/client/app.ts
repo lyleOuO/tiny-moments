@@ -28,6 +28,7 @@ import {
   visibleImageCount,
   type LineRectLike,
 } from "../lib/feed-layout";
+import { installDeleteUndo } from "./delete-undo";
 
 const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 
@@ -824,6 +825,7 @@ if (typeof document !== "undefined") {
     resizeTimer = setTimeout(refreshCollapsedHeights, 150);
   });
   document.fonts?.ready.then(refreshCollapsedHeights).catch(() => {});
+  installDeleteUndo();
   installLoadMore();
   installPhotoLoadMore();
   installBackToTop();

@@ -12,6 +12,7 @@ import {
   type AppearanceSettings,
 } from "../lib/appearance";
 import { scheduleLocatedClear } from "../lib/feed-layout";
+import { installDeleteUndo } from "./delete-undo";
 import { compressSiteAsset, formatBytes } from "./image-compress";
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -35,69 +36,8 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
 const $ = <T extends HTMLElement>(id: string): T | null =>
   document.getElementById(id) as T | null;
 
-// ---- Delete with modal confirmation (PRD 5.2 / 5.6) ----
-// The post is hidden immediately; its images are cleaned up afterwards
-// in the background, so deletion does not wait for R2.
-const DELETE_CONFIRM_TEXT =
-  "动态将立即从公开页面隐藏，关联图片随后在后台异步清理，此操作不可恢复。";
-
-const dialog = $<HTMLDialogElement>("delete-dialog");
-const dialogText = $("delete-dialog-text");
-const dialogError = $("delete-dialog-error");
-const confirmButton = $<HTMLButtonElement>("delete-confirm");
-let pendingDeleteId: string | null = null;
-let lastDeleteTrigger: HTMLButtonElement | null = null;
-
-document
-  .querySelectorAll<HTMLButtonElement>("[data-delete-post]")
-  .forEach((button) => {
-    button.addEventListener("click", () => {
-      pendingDeleteId = button.getAttribute("data-delete-post");
-      lastDeleteTrigger = button;
-      if (dialogText) {
-        const label = button.getAttribute("data-post-label") ?? "";
-        dialogText.textContent = label
-          ? `「${label}」${DELETE_CONFIRM_TEXT}`
-          : DELETE_CONFIRM_TEXT;
-      }
-      if (dialogError) dialogError.hidden = true;
-      if (dialog && typeof dialog.showModal === "function") {
-        dialog.showModal();
-      } else if (window.confirm(`确定要删除这篇动态吗？${DELETE_CONFIRM_TEXT}`)) {
-        void performDelete();
-      }
-    });
-  });
-
-async function performDelete(): Promise<void> {
-  if (!pendingDeleteId) return;
-  if (confirmButton) {
-    confirmButton.disabled = true;
-    confirmButton.textContent = "删除中…";
-  }
-  try {
-    await api(`/api/posts/${encodeURIComponent(pendingDeleteId)}`, {
-      method: "DELETE",
-    });
-    window.location.reload();
-  } catch (err) {
-    if (dialogError) {
-      dialogError.textContent =
-        err instanceof Error ? err.message : "删除失败，请重试。";
-      dialogError.hidden = false;
-    }
-    if (confirmButton) {
-      confirmButton.disabled = false;
-      confirmButton.textContent = "确认删除";
-    }
-  }
-}
-
-confirmButton?.addEventListener("click", () => void performDelete());
-dialog?.addEventListener("close", () => {
-  pendingDeleteId = null;
-  lastDeleteTrigger?.focus({ preventScroll: true });
-});
+// ---- Delete with undo toast (21.4, shared with detail page) ----
+installDeleteUndo();
 
 // ---- Pin / unpin (2026-12-29) ----
 // Toggles in place; the homepage pinned section picks it up on next load.

@@ -30,6 +30,10 @@ export interface PostRow {
   visibility: string;
   /** Epoch ms when pinned; null = not pinned (2026-12-29). */
   pinned_at: number | null;
+  /** Delete-undo deadline (21.4); null unless soft-deleted via web. */
+  delete_undo_until?: number | null;
+  /** updated_at before soft-delete, restored verbatim on undo. */
+  delete_prev_updated_at?: number | null;
   publish_idempotency_key: string | null;
   publish_request_hash: string | null;
 }

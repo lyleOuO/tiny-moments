@@ -22,16 +22,20 @@ import {
   monthRange,
   parseMonthKey,
 } from "../lib/util";
+import { yearsAgoLabel, zonedDateParts } from "../lib/enhancements";
 import type { PostWithMedia } from "../services/store";
 import { isAdmin } from "../middleware/auth";
 import { authenticateToken } from "./api";
 import {
+  countVisiblePosts,
   getPost,
+  getRandomPostId,
   getSettings,
   getSiteStats,
   getStorageStats,
   listAllPostsForExport,
   listArchiveMonths,
+  listOnThisDay,
   listPhotos,
   listPinnedPosts,
   listPosts,
@@ -60,13 +64,18 @@ pages.get("/", async (c) => {
   const cursorParam = c.req.query("cursor") ?? null;
   const startCursor =
     cursorParam && decodeCursor(cursorParam) ? cursorParam : null;
-  const [stats, archiveMonths, pinnedPosts] = await Promise.all([
+  const showDiscovery = !month && !startCursor && !locateId;
+  const [stats, archiveMonths, pinnedPosts, onThisDay, visibleCount] = await Promise.all([
     getSiteStats(c.env),
     listArchiveMonths(c.env, admin, settings.site_timezone),
     // Pinned section: homepage first page only. Archive views do not
     // repeat it (pinned posts appear in their month, marked); no-JS
     // cursor pages do not repeat it either.
     !month && !startCursor ? listPinnedPosts(c.env, admin) : Promise.resolve([]),
+    showDiscovery
+      ? listOnThisDay(c.env, admin, settings.site_timezone)
+      : Promise.resolve([]),
+    showDiscovery ? countVisiblePosts(c.env, admin) : Promise.resolve(0),
   ]);
   const locateInPinned =
     locateId !== null && pinnedPosts.some((post) => post.id === locateId);
@@ -117,6 +126,54 @@ pages.get("/", async (c) => {
         imageCount={stats.imageCount}
         latestAt={stats.latestAt}
       />
+      {showDiscovery && visibleCount > 0 ? (
+        <div class="tm-discovery">
+          <a class="tm-random-link" href="/random" aria-label="随机查看一条动态">
+            🎲 随机一条
+          </a>
+        </div>
+      ) : null}
+      {onThisDay.length > 0 ? (
+        <section class="tm-on-this-day" aria-label="那年今日">
+          <h2 class="tm-on-this-day-title">那年今日</h2>
+          <ul class="tm-on-this-day-list">
+            {onThisDay.map((post) => {
+              const years = yearsAgoLabel(
+                zonedDateParts(post.created_at, settings.site_timezone).year,
+                zonedDateParts(Date.now(), settings.site_timezone).year,
+              );
+              const excerpt =
+                excerptFromMarkdown(post.content, 80) || "图片动态";
+              const thumb = post.media[0] ? mediaUrls(post.media[0]).thumbUrl : null;
+              return (
+                <li>
+                  <a class="tm-on-this-day-item" href={`/post/${post.id}`}>
+                    {thumb ? (
+                      <img
+                        class="tm-on-this-day-thumb"
+                        src={thumb}
+                        alt=""
+                        width={56}
+                        height={56}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : null}
+                    <span class="tm-on-this-day-body">
+                      <span class="tm-on-this-day-meta">
+                        {years}
+                        {post.visibility === "private" ? " · 仅自己可见" : ""}
+                        {post.pinned_at ? " · 置顶" : ""}
+                      </span>
+                      <span class="tm-on-this-day-excerpt">{excerpt}</span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       {archiveMonths.length > 0 ? (
         <nav class="tm-archive" aria-label="年月归档">
           <a
@@ -234,12 +291,23 @@ pages.get("/", async (c) => {
   );
 });
 
+/** Random post (21.8): server-side, visibility-filtered redirect. */
+pages.get("/random", async (c) => {
+  const admin = await isAdmin(c);
+  const exclude = c.req.query("exclude") ?? null;
+  const id = await getRandomPostId(c.env, admin, exclude);
+  if (!id) return c.redirect("/");
+  return c.redirect(`/post/${id}`, 302);
+});
+
 pages.get("/post/:id", async (c) => {
   const settings = await getSettings(c.env);
   const admin = await isAdmin(c);
   // Private posts 404 for visitors, indistinguishable from nonexistent.
   const post = await getPost(c.env, c.req.param("id"), admin);
   if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
+  const visibleCount = await countVisiblePosts(c.env, admin);
+  const detailLabel = excerptFromMarkdown(post.content, 60) || "（图片动态）";
   const description =
     excerptFromMarkdown(post.content) || settings.site_description || "图片动态";
   const title = firstLineExcerpt(post.content)
@@ -251,12 +319,58 @@ pages.get("/post/:id", async (c) => {
       kind="public"
       meta={{ title, description, noindex: post.visibility === "private" }}
     >
-      <nav aria-label="返回">
+      <nav class="tm-detail-nav" aria-label="返回">
         <a href="/" class="tm-back-link">
           ← 返回首页
         </a>
+        <span class="tm-detail-actions">
+          {visibleCount > 1 ? (
+            <a
+              class="tm-random-link"
+              href={`/random?exclude=${encodeURIComponent(post.id)}`}
+              aria-label="随机查看另一条动态"
+            >
+              🎲 随机一条
+            </a>
+          ) : null}
+          {admin ? (
+            <>
+              <a class="tm-detail-admin-link" href={`/admin/posts/${post.id}/edit`}>
+                编辑
+              </a>
+              <button
+                type="button"
+                class="tm-detail-delete"
+                data-delete-post={post.id}
+                data-post-label={detailLabel}
+                data-delete-redirect="/admin"
+              >
+                删除
+              </button>
+            </>
+          ) : null}
+        </span>
       </nav>
       <PostCard post={post} settings={settings} detail />
+      {admin ? (
+        <dialog id="delete-dialog" class="tm-delete-dialog" aria-labelledby="delete-dialog-title">
+          <div class="tm-delete-dialog-box">
+            <h3 id="delete-dialog-title">删除这篇动态？</h3>
+            <p id="delete-dialog-text">
+              动态会立即隐藏，删除后约 8 秒内可以撤销。
+            </p>
+            <p class="tm-alert tm-alert-error" id="delete-dialog-error" role="alert" hidden></p>
+            <div class="tm-delete-dialog-actions">
+              <button type="button" class="tm-btn tm-btn-ghost" id="delete-cancel">
+                取消
+              </button>
+              <button type="button" class="tm-btn tm-btn-danger" id="delete-confirm">
+                确认删除
+              </button>
+            </div>
+          </div>
+        </dialog>
+      ) : null}
     </Layout>,
   );
 });
@@ -592,7 +706,7 @@ pages.get("/admin", async (c) => {
               删除这篇动态？
             </h3>
             <p class="py-4" id="delete-dialog-text">
-              动态会立即隐藏，关联图片随后异步清理，此操作不可恢复。
+              动态会立即隐藏，删除后约 8 秒内可以撤销。
             </p>
             <p class="text-error" id="delete-dialog-error" role="alert" hidden></p>
             <div class="modal-action">
@@ -1112,6 +1226,7 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
 
           <p class="tm-alert tm-alert-error" id="editor-error" role="alert" hidden></p>
           <div class="tm-publish-bar">
+            <span class="tm-editor-count" id="editor-count" aria-live="polite"></span>
             <span class="tm-publish-status" id="publish-summary" aria-live="polite"></span>
             <button type="submit" class="tm-btn tm-btn-primary" id="publish">
               {submitLabel}

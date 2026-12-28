@@ -21,6 +21,7 @@
  */
 import EasyMDE from "easymde";
 import { applyEditorTab } from "../lib/editor-tabs";
+import { editorCountLabel } from "../lib/enhancements";
 import {
   applyMarkdownAction,
   type MarkdownAction,
@@ -138,6 +139,7 @@ const photoList = $<HTMLUListElement>("photo-list");
 const photoCount = $("photo-count");
 const errorBox = $("editor-error");
 const publishSummary = $("publish-summary");
+const editorCount = $("editor-count");
 const publishButton = $<HTMLButtonElement>("publish");
 const draftBanner = $("draft-banner");
 const draftRestoreButton = $<HTMLButtonElement>("draft-restore");
@@ -604,8 +606,9 @@ function metaText(item: Item): string {
 function render(): void {
   if (photoCount) {
     photoCount.textContent = items.length
-      ? `已选 ${items.length} / ${MAX_IMAGES_PER_POST} 张，可拖拽或用 ↑ ↓ 调整顺序`
+      ? `已选 ${items.length} / ${MAX_IMAGES_PER_POST} 张${items.length >= MAX_IMAGES_PER_POST ? "（已满）" : ""}，可拖拽或用 ↑ ↓ 调整顺序`
       : "未选择图片";
+    photoCount.classList.toggle("is-full", items.length >= MAX_IMAGES_PER_POST);
   }
   if (photoList) {
     // Preserve focus across re-renders (upload progress re-renders often).
@@ -808,6 +811,18 @@ function remove(localId: string): void {
 }
 
 function updatePublishState(): void {
+  // 21.9: live字数/图片数, same口径 in EasyMDE + native textarea;
+  // getContent() reads whichever editor is active, and every content
+  // or queue change funnels through here (input, toolbar, draft
+  // restore via render(), queue render()).
+  if (editorCount) {
+    editorCount.textContent = editorCountLabel(
+      getContent(),
+      items.length,
+      MAX_IMAGES_PER_POST,
+    );
+    editorCount.classList.toggle("is-full", items.length >= MAX_IMAGES_PER_POST);
+  }
   const ready = items.filter((i) => i.status === "ready").length;
   const busy = items.some(
     (i) =>
