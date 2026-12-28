@@ -220,6 +220,19 @@ describe("21.19/21.20 embed cards removed (2026-12-29)", () => {
     expect(z).not.toBeNull();
     expect(Number(z?.[1])).toBeGreaterThan(1);
   });
+
+  it("single image is always full card width, uncropped, height-capped", () => {
+    const css = readFileSync("src/styles/app.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const cell = css.match(/\.tm-grid-single \.media-item \{([^}]*)\}/);
+    const img = css.match(/\.tm-grid-single \.media-item img \{([^}]*)\}/);
+    expect(cell?.[1]).toContain("width: 100%");
+    expect(cell?.[1]).not.toContain("fit-content");
+    expect(img?.[1]).toContain("width: 100%");
+    expect(img?.[1]).toContain("height: auto");
+    expect(img?.[1]).toContain("max-height: 70dvh");
+    expect(img?.[1]).toContain("object-fit: contain");
+    expect(img?.[1]).not.toContain("width: auto");
+  });
 });
 
 describe("21.8 random removed + migration additive", () => {

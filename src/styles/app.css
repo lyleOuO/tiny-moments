@@ -938,10 +938,10 @@
   }
 
   /* ---- Image grid (PRD v1.4 4.4) --------------------------------------
-     Feed: at most 3 shown (1 natural ratio, 2 two columns, 3+ three
-     columns with a "+N" overlay; rest hidden lightbox anchors).
+     Feed: at most 3 shown (1 full-width natural ratio, 2 two columns,
+     3+ three columns with a "+N" overlay; rest hidden lightbox anchors).
      Detail: all images shown in the same three-column square grid,
-     no overlay (single image keeps natural ratio). Gap 6px. */
+     no overlay (single image full-width natural ratio). Gap 6px. */
   .tm-grid {
     display: grid;
     gap: 6px;
@@ -979,19 +979,22 @@
     height: 100%;
     object-fit: cover;
   }
-  /* Single image: the img width/height attributes reserve the ratio before
-     load (no inline style, CSP-safe); CSS only caps the box. */
+  /* Single image (2026-12-29 owner request): always full card-content
+     width, feed and detail alike — intrinsic size no longer decides
+     (a small landscape thumb used to sit narrow and centered while a
+     larger one filled the card). The img width/height attributes
+     reserve the ratio before load (no inline style, CSP-safe), so
+     width:100% + height:auto keeps CLS at zero; tall portraits are
+     capped at 70dvh and letterboxed with object-fit:contain (whole
+     image visible, never cropped; LQIP/muted surface fills the sides). */
   .tm-grid-single .media-item {
-    width: fit-content;
-    max-width: 100%;
-    margin-inline: auto;
+    width: 100%;
     border-radius: var(--tm-radius-lg);
   }
   .tm-grid-single .media-item img {
     display: block;
-    width: auto;
+    width: 100%;
     height: auto;
-    max-width: 100%;
     max-height: 70dvh;
     object-fit: contain;
   }
