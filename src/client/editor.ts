@@ -21,6 +21,10 @@
  */
 import EasyMDE from "easymde";
 import { applyEditorTab } from "../lib/editor-tabs";
+import {
+  applyMarkdownAction,
+  type MarkdownAction,
+} from "../lib/editor-insert";
 import "easymde/dist/easymde.min.css";
 import {
   checkBatchLimits,
@@ -216,7 +220,22 @@ const toolbar = [
   { name: "horizontal-rule", action: EasyMDE.drawHorizontalRule, className: "tm-tool-btn", title: "分割线", text: "—" },
 ] as unknown as EasyMDE.Options["toolbar"];
 
-if (contentInput) {
+/**
+ * Mobile cursor fix (2026-12-28): CodeMirror (EasyMDE) on iOS Safari
+ * does not reliably move the caret by tap / long-press drag — its
+ * hidden input + simulated caret fight native touch selection. Touch
+ * devices and narrow screens therefore use the plain textarea (native
+ * caret, selection handles and keyboard) with our own Markdown toolbar
+ * that inserts syntax around the selection and restores it. Desktop
+ * keeps EasyMDE. Markdown input, edit/preview tabs, local draft and
+ * publishing are identical in both modes.
+ */
+const useNativeEditor =
+  typeof window !== "undefined" &&
+  (window.matchMedia("(pointer: coarse)").matches ||
+    window.matchMedia("(max-width: 899px)").matches);
+
+if (contentInput && !useNativeEditor) {
   try {
     editor = new EasyMDE({
       element: contentInput,
@@ -234,7 +253,8 @@ if (contentInput) {
       forceSync: true,
       minHeight: "12rem",
       autoRefresh: true,
-      inputStyle: "textarea",
+      // No inputStyle override: forcing "textarea" disabled CodeMirror's
+      // mobile native selection (2026-12-28 cursor bug root cause).
       previewClass: ["tm-markdown", "markdown"],
       shortcuts: { togglePreview: null, toggleSideBySide: null, toggleFullScreen: null },
       // Only reachable via keyboard if shortcuts change; still server-rendered.
@@ -256,6 +276,50 @@ editor?.codemirror.on("change", onContentChanged);
 contentInput?.addEventListener("input", () => {
   if (!editor) onContentChanged();
 });
+
+if (contentInput && useNativeEditor) {
+  contentInput.hidden = false;
+  contentInput.classList.add("tm-native-editor");
+  contentInput.setAttribute("autocapitalize", "sentences");
+  const tools: { action: MarkdownAction; label: string; title: string }[] = [
+    { action: "bold", label: "B", title: "加粗" },
+    { action: "italic", label: "I", title: "斜体" },
+    { action: "strikethrough", label: "S", title: "删除线" },
+    { action: "heading", label: "标题", title: "标题" },
+    { action: "quote", label: "引用", title: "引用" },
+    { action: "unordered-list", label: "• 列表", title: "无序列表" },
+    { action: "ordered-list", label: "1. 列表", title: "有序列表" },
+    { action: "link", label: "链接", title: "链接" },
+    { action: "code", label: "代码", title: "代码" },
+    { action: "horizontal-rule", label: "—", title: "分割线" },
+  ];
+  const bar = document.createElement("div");
+  bar.className = "tm-native-toolbar";
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "Markdown 工具栏");
+  for (const tool of tools) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tm-native-tool";
+    button.textContent = tool.label;
+    button.title = tool.title;
+    button.setAttribute("aria-label", tool.title);
+    // Keep the textarea selection: preventDefault on pointerdown stops
+    // focus theft (and keyboard dismissal) before we read the range.
+    button.addEventListener("pointerdown", (event) => event.preventDefault());
+    button.addEventListener("click", () => {
+      const start = contentInput.selectionStart ?? contentInput.value.length;
+      const end = contentInput.selectionEnd ?? start;
+      const result = applyMarkdownAction(tool.action, contentInput.value, start, end);
+      contentInput.value = result.value;
+      contentInput.focus({ preventScroll: true });
+      contentInput.setSelectionRange(result.selectionStart, result.selectionEnd);
+      onContentChanged();
+    });
+    bar.appendChild(button);
+  }
+  contentInput.parentNode?.insertBefore(bar, contentInput);
+}
 // Backdated 动态日期: edit mode prefills the post's current date in
 // local time; new posts start empty (= publish now). The value is
 // submitted as an ISO string with timezone offset.

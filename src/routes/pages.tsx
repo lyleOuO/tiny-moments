@@ -153,9 +153,13 @@ pages.get("/post/:id", async (c) => {
 });
 
 /** Cover/avatar objects, proxied from R2 site/ namespace. */
-async function serveSiteAsset(c: Context<{ Bindings: Env }>, kind: "cover" | "avatar") {
+async function serveSiteAsset(
+  c: Context<{ Bindings: Env }>,
+  kind: "cover" | "avatar" | "background",
+) {
   const settings = await getSettings(c.env);
-  const asset = kind === "cover" ? settings.cover : settings.avatar;
+  const asset =
+    kind === "cover" ? settings.cover : kind === "avatar" ? settings.avatar : settings.background;
   if (!asset) return c.text("Not found", 404);
   const object = await c.env.MEDIA.get(asset.key);
   if (!object) return c.text("Not found", 404);
@@ -174,6 +178,7 @@ async function serveSiteAsset(c: Context<{ Bindings: Env }>, kind: "cover" | "av
 
 pages.get("/site/cover", (c) => serveSiteAsset(c, "cover"));
 pages.get("/site/avatar", (c) => serveSiteAsset(c, "avatar"));
+pages.get("/site/background", (c) => serveSiteAsset(c, "background"));
 
 /**
  * Worker-proxied image access (PRD 10.6): /media/:id/thumb and
@@ -443,6 +448,20 @@ pages.get("/admin/settings", async (c) => {
                     <button type="button" class="btn btn-ghost min-h-11" id="avatar-remove" hidden={!settings.avatar}>移除头像</button>
                   </div>
                 </div>
+                <div>
+                  <span class="label"><span class="label-text font-semibold">背景图（全站铺底，压缩后 ≤500KB）</span></span>
+                  {settings.background ? (
+                    <img id="background-preview" src={settings.background.url} alt="当前背景图" width={settings.background.width} height={settings.background.height} class="mb-2 aspect-[16/9] w-full rounded-lg object-cover" />
+                  ) : (
+                    <img id="background-preview" alt="当前背景图" class="mb-2 aspect-[16/9] w-full rounded-lg object-cover" hidden />
+                  )}
+                  <div class="flex flex-wrap gap-2">
+                    <label class="btn btn-outline min-h-11" for="background-file">上传/替换背景图</label>
+                    <input id="background-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif" class="sr-only" />
+                    <button type="button" class="btn btn-ghost min-h-11" id="background-remove" hidden={!settings.background}>移除背景图</button>
+                  </div>
+                  <p class="mt-1 text-sm opacity-60">铺满前台、后台与登录页，自动压暗保证文字可读；不设置则为纯色背景。</p>
+                </div>
               </div>
               <p class="min-h-6 text-success" id="site-asset-status" aria-live="polite"></p>
               <p class="min-h-6 text-success" id="settings-status" aria-live="polite"></p>
@@ -503,6 +522,7 @@ pages.get("/admin/data", async (c) => {
                 <div><dt class="opacity-60">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
                 <div><dt class="opacity-60">封面</dt><dd id="stat-cover">{fmtBytes(stats.coverBytes)}</dd></div>
                 <div><dt class="opacity-60">头像</dt><dd id="stat-avatar">{fmtBytes(stats.avatarBytes)}</dd></div>
+                <div><dt class="opacity-60">背景图</dt><dd id="stat-background">{fmtBytes(stats.backgroundBytes)}</dd></div>
                 <div><dt class="opacity-60">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
                 <div><dt class="opacity-60">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
                 <div><dt class="opacity-60">删除中图片</dt><dd id="stat-deleting">{stats.deletingMedia}</dd></div>

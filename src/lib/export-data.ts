@@ -42,6 +42,7 @@ export function buildExportJson(
       timezone: settings.site_timezone,
       cover: assetExport(settings.cover, origin),
       avatar: assetExport(settings.avatar, origin),
+      background: assetExport(settings.background, origin),
     },
     posts: posts.map((post) => ({
       id: post.id,

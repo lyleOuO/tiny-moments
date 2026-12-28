@@ -135,6 +135,55 @@ export function jpegHasExif(b: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * Remove EXIF (APP1 "Exif") and XMP (APP1) metadata segments from a JPEG
+ * without touching image data (2026-12-28 Scripting EXIF fix). The
+ * Scripting client runs the identical algorithm before upload because
+ * UIImage.toJPEGData may embed an APP1 segment that the API rejects;
+ * this copy exists for unit tests and any future server-side use.
+ * Non-JPEG or malformed input is returned unchanged.
+ */
+export function stripJpegMetadataSegments(b: Uint8Array): Uint8Array {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return b;
+  const out: number[] = [0xff, 0xd8];
+  let offset = 2;
+  while (offset + 4 <= b.length) {
+    if (b[offset] !== 0xff) return b; // malformed: bail out untouched
+    let marker = b[offset + 1];
+    let markerStart = offset;
+    while (marker === 0xff && offset + 2 < b.length) {
+      offset++;
+      marker = b[offset + 1];
+      markerStart = offset;
+    }
+    if (marker === 0xda) {
+      // SOS: copy the rest verbatim (scan data may contain 0xFF bytes).
+      for (let i = markerStart; i < b.length; i++) out.push(b[i]);
+      return new Uint8Array(out);
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      out.push(0xff, marker);
+      offset += 2;
+      if (marker === 0xd9) return new Uint8Array(out);
+      continue;
+    }
+    const segmentLength = u16be(b, offset + 2);
+    if (segmentLength < 2 || offset + 2 + segmentLength > b.length) return b;
+    const isApp1 = marker === 0xe1;
+    const isApp0Jfif =
+      marker === 0xe0 && ascii(b, offset + 4, 4) === "JFIF";
+    // Drop APP1 (EXIF/XMP) and APP13 (Photoshop IRB may carry metadata);
+    // keep JFIF APP0 and every coding segment (DQT/DHT/SOF/DRI...).
+    if (!isApp1 && marker !== 0xed) {
+      for (let i = markerStart; i < offset + 2 + segmentLength; i++) out.push(b[i]);
+    } else if (isApp0Jfif) {
+      for (let i = markerStart; i < offset + 2 + segmentLength; i++) out.push(b[i]);
+    }
+    offset += 2 + segmentLength;
+  }
+  return new Uint8Array(out);
+}
+
 function parseWebpDimensions(b: Uint8Array): ImageDimensions | null {
   // RIFF header (12) then the first chunk: FourCC (4) + size (4 LE).
   if (b.length < 21) return null;
@@ -501,6 +550,8 @@ export const COVER_MAX_BYTES = 300 * 1024;
 export const AVATAR_MAX_BYTES = 30 * 1024;
 export const COVER_MAX_LONGEST = 1600;
 export const AVATAR_MAX_LONGEST = 512;
+export const BACKGROUND_MAX_BYTES = 500 * 1024;
+export const BACKGROUND_MAX_LONGEST = 1920;
 
 export type SiteAssetValidation =
   | { ok: true; width: number; height: number; size: number }
@@ -510,12 +561,14 @@ export type SiteAssetValidation =
  * dimension hard caps, header-parsed dimensions, declared metadata rechecked. */
 export function validateSiteAsset(
   input: VersionInput,
-  kind: "cover" | "avatar",
+  kind: "cover" | "avatar" | "background",
   declared?: { width?: number; height?: number },
 ): SiteAssetValidation {
-  const label = kind === "cover" ? "封面图" : "头像";
-  const maxBytes = kind === "cover" ? COVER_MAX_BYTES : AVATAR_MAX_BYTES;
-  const maxLongest = kind === "cover" ? COVER_MAX_LONGEST : AVATAR_MAX_LONGEST;
+  const label = kind === "cover" ? "封面图" : kind === "avatar" ? "头像" : "背景图";
+  const maxBytes =
+    kind === "cover" ? COVER_MAX_BYTES : kind === "avatar" ? AVATAR_MAX_BYTES : BACKGROUND_MAX_BYTES;
+  const maxLongest =
+    kind === "cover" ? COVER_MAX_LONGEST : kind === "avatar" ? AVATAR_MAX_LONGEST : BACKGROUND_MAX_LONGEST;
   const result = validateVersion(input, label, maxBytes, maxLongest, maxLongest * maxLongest);
   if (!result.ok) return result;
   const { width, height, size } = result.version;
@@ -532,6 +585,6 @@ export function validateSiteAsset(
 }
 
 /** R2 key for a site asset: site/cover/{asset_id}.webp */
-export function siteAssetKey(kind: "cover" | "avatar", assetId: string): string {
+export function siteAssetKey(kind: "cover" | "avatar" | "background", assetId: string): string {
   return `site/${kind}/${assetId}.webp`;
 }

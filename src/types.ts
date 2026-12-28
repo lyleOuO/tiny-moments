@@ -101,6 +101,8 @@ export interface SiteSettings {
   site_timezone: string;
   cover: (SiteAsset & { url: string }) | null;
   avatar: (SiteAsset & { url: string }) | null;
+  /** Full-site background image (2026-12-28); null = plain colour. */
+  background: (SiteAsset & { url: string }) | null;
 }
 
 export const MAX_IMAGES_PER_POST = 12;

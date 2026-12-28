@@ -92,7 +92,10 @@ Import 链接格式一致）：
   （总量 ≤12 张），逐张串行压缩（JPEG 双版本：高清最长边 ≤1920px 质量 0.82 起、
   目标 ≤1.5MB；缩略 ≤640px 质量 0.75 起、目标 ≤150KB，超限降质量档，
   下限 0.60 / 0.55）并逐张上传，状态逐张可见，失败可单张重试 / 移除，
-  上移 / 下移调序。图片经解码重绘编码，EXIF/GPS 已清除；
+  上移 / 下移调序。EXIF 处理（v1.0.1）：编码前先把方向烘焙进像素
+  （`imageOrientation` 非 up 时经 toPixels/fromPixels 或 rotated 校正），
+  编码后纯 JS 剥离 JPEG 的 APP1（EXIF/XMP）与 APP13 段，GPS/拍摄信息
+  不上传；上报宽高以编码产物 SOF 头为准。服务端仍拒绝带 EXIF 的图。
   HEIC 由 iOS 解码转 JPEG，Live Photo 只取静态图，GIF 只取首帧，
   透明图以白底压平。
 - **仅自己可见**：打开开关后该动态只在后台与本客户端可见，网页访客不可见。
@@ -126,10 +129,11 @@ Import 链接格式一致）：
    目标的 90%。真机需确认：输出 JPEG 实际像素、宽高上报与服务端头部复核一致；
    小图（最长边 ≤上限）重绘路径的方向与尺寸。降级：`preparingThumbnail`
    或多次缩放逼近，服务端硬上限兜底。
-2. **HEIC 解码与方向**：HEIC 经 `Photos.pick` + `uiImage()` 的解码成功率、
-   EXIF Orientation 是否已校正为正向（横拍 / 竖拍各测一张）；代码在
-   `uiImage()` 返回 null 时降级走 `imagePath()` + `UIImage.fromFile`。
-   方向异常时提示用户在相册编辑后重试。
+2. **HEIC 解码与方向**：HEIC 经 `Photos.pick` + `uiImage()` 的解码成功率；
+   竖拍/横拍/镜像（前置）各测一张确认方向烘焙正确、不横置不镜像；
+   `toPixels/fromPixels` 在当前 Scripting 版本是否可用（不可用走 rotated
+   分支，镜像组合语义需逐值核对）。代码在 `uiImage()` 返回 null 时
+   降级走 `imagePath()` + `UIImage.fromFile`。
 3. **上传进度**：官方文档未见 fetch 上传进度 API，当前只显示逐张状态
    （等待 / 压缩中 / 上传中 / 已就绪 / 失败），不显示百分比；
    真机确认无进度 API 后维持此口径。

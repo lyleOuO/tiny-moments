@@ -820,6 +820,7 @@ api.get("/admin/storage-stats", requireAdminApi, async (c) => {
     legacy_bytes: stats.legacyBytes,
     cover_bytes: stats.coverBytes,
     avatar_bytes: stats.avatarBytes,
+    background_bytes: stats.backgroundBytes,
     total_bytes: stats.totalBytes,
     pending_uploads: stats.pendingUploads,
     pending_media: stats.pendingMedia,
@@ -851,6 +852,7 @@ function publicSettings(settings: Awaited<ReturnType<typeof getSettings>>) {
     site_timezone: settings.site_timezone,
     cover_url: settings.cover?.url ?? null,
     avatar_url: settings.avatar?.url ?? null,
+    background_url: settings.background?.url ?? null,
   };
 }
 
@@ -877,7 +879,7 @@ api.put("/settings", requireAdminApi, async (c) => {
 });
 
 /** Cover/avatar upload: single WebP via the same validation pipeline. */
-async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise<Response> {
+async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar" | "background"): Promise<Response> {
   let form: FormData;
   try {
     form = await c.req.formData();
@@ -900,7 +902,8 @@ async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise
   if (!validation.ok) return fail(c, validation.status, validation.code, validation.message);
 
   const settings = await getSettings(c.env);
-  const previous = kind === "cover" ? settings.cover : settings.avatar;
+  const previous =
+    kind === "cover" ? settings.cover : kind === "avatar" ? settings.avatar : settings.background;
   const assetId = newId();
   const key = siteAssetKey(kind, assetId);
   try {
@@ -913,7 +916,7 @@ async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise
       size: validation.size,
     };
     // Write the new reference first, then clean the old object (10.7).
-    await setSetting(c.env, kind === "cover" ? "cover_media" : "avatar_media", JSON.stringify(asset));
+    await setSetting(c.env, `${kind}_media`, JSON.stringify(asset));
   } catch (error) {
     console.error("Site asset upload failed", { kind, error: String(error) });
     await deleteR2OrQueue(c.env, key, "site asset rollback");
@@ -925,10 +928,11 @@ async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise
   return ok(c, publicSettings(await getSettings(c.env)));
 }
 
-async function handleSiteAssetDelete(c: AppContext, kind: "cover" | "avatar"): Promise<Response> {
+async function handleSiteAssetDelete(c: AppContext, kind: "cover" | "avatar" | "background"): Promise<Response> {
   const settings = await getSettings(c.env);
-  const previous = kind === "cover" ? settings.cover : settings.avatar;
-  await setSetting(c.env, kind === "cover" ? "cover_media" : "avatar_media", null);
+  const previous =
+    kind === "cover" ? settings.cover : kind === "avatar" ? settings.avatar : settings.background;
+  await setSetting(c.env, `${kind}_media`, null);
   if (previous) await deleteR2OrQueue(c.env, previous.key, `${kind} removed`);
   return ok(c, publicSettings(await getSettings(c.env)));
 }
@@ -937,6 +941,8 @@ api.post("/settings/cover", requireAdminApi, (c) => handleSiteAsset(c, "cover"))
 api.delete("/settings/cover", requireAdminApi, (c) => handleSiteAssetDelete(c, "cover"));
 api.post("/settings/avatar", requireAdminApi, (c) => handleSiteAsset(c, "avatar"));
 api.delete("/settings/avatar", requireAdminApi, (c) => handleSiteAssetDelete(c, "avatar"));
+api.post("/settings/background", requireAdminApi, (c) => handleSiteAsset(c, "background"));
+api.delete("/settings/background", requireAdminApi, (c) => handleSiteAssetDelete(c, "background"));
 
 // ------------------------------------------------------- API tokens (v1.5)
 // Bearer tokens for the backend API, managed from the admin 数据 section.

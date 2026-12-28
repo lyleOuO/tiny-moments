@@ -243,6 +243,47 @@
     padding-top: var(--tm-space-4);
     padding-bottom: var(--tm-space-6);
   }
+  /* Full-site background image (2026-12-28): fixed cover layer behind
+     every page kind, dimmed + blurred so text stays readable; content
+     column sits on a translucent surface panel. No image = plain colour,
+     zero layout shift (fixed layer, low-priority fetch). */
+  .tm-bg-layer {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .tm-bg-layer img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    transform: scale(1.06);
+    filter: blur(6px) saturate(0.92);
+  }
+  .tm-bg-layer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--tm-bg) 62%, transparent);
+  }
+  @media (prefers-color-scheme: dark) {
+    .tm-bg-layer::after {
+      background: color-mix(in srgb, var(--tm-bg) 78%, transparent);
+    }
+  }
+  body.tm-has-bg .tm-header,
+  body.tm-has-bg .tm-main,
+  body.tm-has-bg .tm-footer {
+    position: relative;
+    background: color-mix(in srgb, var(--tm-bg) 86%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  body.tm-has-bg .tm-footer {
+    border-top-color: color-mix(in srgb, var(--tm-border) 70%, transparent);
+  }
   /* Two-line footer (PRD v1.5 4.8, 2026-12-28 真机反馈修订): intro
      line kept, powered-by line with Cloudflare / Muse external links. */
   .tm-footer {
@@ -1225,6 +1266,47 @@
   .tm-editor .editor-preview {
     background: var(--tm-surface);
     padding: var(--tm-space-4);
+  }
+  /* Mobile native editor (2026-12-28 cursor fix): plain textarea with
+     native caret/selection; toolbar mirrors EasyMDE's slim bar. */
+  .tm-native-toolbar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 0.125rem;
+    padding: var(--tm-space-1);
+    border: 1px solid var(--tm-border);
+    border-bottom: none;
+    border-radius: var(--tm-radius-md) var(--tm-radius-md) 0 0;
+    background: var(--tm-surface);
+  }
+  .tm-native-tool {
+    flex: none;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0 0.55rem;
+    border: none;
+    border-radius: var(--tm-radius-sm);
+    background: transparent;
+    color: var(--tm-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-native-tool:active {
+    background: var(--tm-surface-muted);
+  }
+  .tm-textarea.tm-native-editor {
+    min-height: 12rem;
+    border-radius: 0 0 var(--tm-radius-md) var(--tm-radius-md);
+    font-size: 16px;
+    line-height: var(--tm-leading);
+    -webkit-user-select: text;
+    user-select: text;
+    touch-action: pan-y;
+    caret-color: var(--tm-primary);
   }
   .tm-editor .editor-statusbar {
     color: var(--tm-text-muted);

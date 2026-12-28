@@ -65,7 +65,19 @@ export function Layout(props: {
         ) : null}
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
-      <body>
+      <body class={settings.background ? "tm-has-bg" : undefined}>
+        {settings.background ? (
+          <div class="tm-bg-layer" aria-hidden="true">
+            <img
+              src={settings.background.url}
+              alt=""
+              width={settings.background.width}
+              height={settings.background.height}
+              fetchpriority="low"
+              decoding="async"
+            />
+          </div>
+        ) : null}
         {showHeader && kind === "public" ? (
           <header class={`${shell} tm-header`}>
             <a href="/" class="tm-site-name">

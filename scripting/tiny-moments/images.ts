@@ -5,8 +5,14 @@
 // - thumb：  最长边 ≤640px， 起始质量 0.75，目标 ≤150KB，硬上限 300KB，质量下限 0.55
 // 超目标按约 0.05 步长降档重编码；降至下限仍超目标允许上传，
 // 但超硬上限本地即拦截（服务端也会拒绝），提示换图。
-// UIImage 为解码后 bitmap，重绘编码天然清除 EXIF/GPS；HEIC 由 iOS 原生解码转 JPEG，
-// Live Photo 只取静态图、GIF 只取首帧、透明图 JPEG 白底压平（见 README）。
+// EXIF 处理（2026-12-28 真机反馈修复）：UIImage 是解码后 bitmap，原文件
+// GPS/拍摄信息不保留；但方向以 imageOrientation 标志活在对象上，
+// toJPEGData 编码时会把方向重新写成新 JPEG 的 EXIF APP1 段（像素不转、
+// 靠标签指示方向），服务端因此以 415 拒绝。故顺序必须是：先把方向
+// 烘焙进像素（bakeOrientation），编码后再纯 JS 剥离 APP1/APP13 段
+// （stripJpegMetadata），上报尺寸以编码产物 SOF 头为准。
+// HEIC 由 iOS 原生解码转 JPEG，Live Photo 只取静态图、GIF 只取首帧、
+// 透明图 JPEG 白底压平（见 README）。
 
 import type { ApiClient } from "./api"
 
@@ -90,6 +96,144 @@ function renderScaled(source: UIImage, maxEdge: number): UIImage {
   return rendered
 }
 
+
+/**
+ * 把 EXIF 方向烘焙进像素，返回 imageOrientation 为 up 的图。
+ * 首选 toPixels/fromPixels（文档明确「normalizes image orientation」，
+ * 特性检测后使用）；否则按 imageOrientation 用 rotated() 校正
+ * （right=顺时针 90°、down=180°、left=270°，镜像类先翻转标志再旋转，
+ * 组合语义待真机逐值验证，见 README）。已是 up 时原样返回，避免二次旋转
+ * （renderedIn 若已烘焙，输出即为 up）。
+ */
+function bakeOrientation(image: UIImage): UIImage {
+  const orientation = (image as { imageOrientation?: string }).imageOrientation
+  if (!orientation || orientation === "up" || orientation === "unknown") return image
+  const anyImage = image as unknown as {
+    toPixels?: () => unknown
+    rotated?: (degrees: number) => UIImage | null
+    withHorizontallyFlippedOrientation?: () => UIImage | null
+  }
+  const fromPixels = (
+    UIImage as unknown as { fromPixels?: (pixels: unknown) => UIImage | null }
+  ).fromPixels
+  if (typeof anyImage.toPixels === "function" && typeof fromPixels === "function") {
+    try {
+      const rebuilt = fromPixels(anyImage.toPixels())
+      if (rebuilt) return rebuilt
+    } catch {
+      // fall through to rotation
+    }
+  }
+  if (typeof anyImage.rotated !== "function") return image
+  let working: UIImage = image
+  let degrees = 0
+  switch (orientation) {
+    case "right":
+      degrees = 90
+      break
+    case "down":
+      degrees = 180
+      break
+    case "left":
+      degrees = 270
+      break
+    case "upMirrored":
+      degrees = 0
+      break
+    case "rightMirrored":
+      degrees = 90
+      break
+    case "downMirrored":
+      degrees = 180
+      break
+    case "leftMirrored":
+      degrees = 270
+      break
+    default:
+      return image
+  }
+  if (orientation.endsWith("Mirrored") && anyImage.withHorizontallyFlippedOrientation) {
+    working = anyImage.withHorizontallyFlippedOrientation() ?? working
+  }
+  if (degrees === 0) return working
+  const rotated = (working as typeof anyImage).rotated?.(degrees)
+  return rotated ?? working
+}
+
+/**
+ * 纯 JS 剥离 JPEG 的 APP1（EXIF/XMP）与 APP13（Photoshop IRB）段，
+ * 保留 JFIF APP0 与全部编码段，SOS 后扫描数据原样拷贝。
+ * 与服务端 stripJpegMetadataSegments 同一算法。剥离失败抛错，
+ * 宁可本地拦截也不上传带 EXIF 的文件。
+ */
+export function stripJpegMetadataBytes(b: Uint8Array): Uint8Array {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return b
+  const out: number[] = [0xff, 0xd8]
+  let offset = 2
+  while (offset + 4 <= b.length) {
+    if (b[offset] !== 0xff) return b
+    let marker = b[offset + 1]
+    let markerStart = offset
+    while (marker === 0xff && offset + 2 < b.length) {
+      offset++
+      marker = b[offset + 1]
+      markerStart = offset
+    }
+    if (marker === 0xda) {
+      for (let i = markerStart; i < b.length; i++) out.push(b[i])
+      return new Uint8Array(out)
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      out.push(0xff, marker)
+      offset += 2
+      if (marker === 0xd9) return new Uint8Array(out)
+      continue
+    }
+    const segmentLength = (b[offset + 2] << 8) | b[offset + 3]
+    if (segmentLength < 2 || offset + 2 + segmentLength > b.length) return b
+    if (marker !== 0xe1 && marker !== 0xed) {
+      for (let i = markerStart; i < offset + 2 + segmentLength; i++) out.push(b[i])
+    }
+    offset += 2 + segmentLength
+  }
+  return new Uint8Array(out)
+}
+
+function stripJpegMetadata(data: Data): Data {
+  const bytes = data.toUint8Array()
+  if (!bytes) throw new ImageProcessError("图片编码数据读取失败，请换一张图片重试")
+  const cleaned = stripJpegMetadataBytes(bytes)
+  if (cleaned.length === bytes.length) return data
+  const out = Data.fromUint8Array(cleaned)
+  if (!out) throw new ImageProcessError("图片 EXIF 清理失败，请换一张图片重试")
+  return out
+}
+
+/** 从 JPEG SOF 头解析实际像素尺寸（上报尺寸以编码产物为准）。 */
+export function jpegDimensions(b: Uint8Array): { width: number; height: number } | null {
+  let offset = 2
+  while (offset + 9 <= b.length) {
+    if (b[offset] !== 0xff) return null
+    const marker = b[offset + 1]
+    if (marker === 0xda) return null
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      offset += 2
+      continue
+    }
+    const segmentLength = (b[offset + 2] << 8) | b[offset + 3]
+    if (segmentLength < 2) return null
+    const isSof =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc
+    if (isSof) {
+      const height = (b[offset + 5] << 8) | b[offset + 6]
+      const width = (b[offset + 7] << 8) | b[offset + 8]
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    offset += 2 + segmentLength
+  }
+  return null
+}
+
 /** 按质量档位编码 JPEG：达到目标体积即停；超硬上限抛错拦截。 */
 function encodeJpeg(
   image: UIImage,
@@ -98,10 +242,12 @@ function encodeJpeg(
   hardBytes: number,
   label: string,
 ): Data {
+  const baked = bakeOrientation(image)
   let last: Data | null = null
   for (const quality of qualities) {
-    const data = image.toJPEGData(quality)
-    if (!data) continue
+    const raw = baked.toJPEGData(quality)
+    if (!raw) continue
+    const data = stripJpegMetadata(raw)
     last = data
     if (data.size <= targetBytes) return data
   }
@@ -152,13 +298,23 @@ export async function compressPickedImage(result: PHPickerResult): Promise<Compr
   const thumb = renderScaled(source, THUMB_MAX_EDGE)
   const thumbData = encodeJpeg(thumb, THUMB_QUALITIES, THUMB_TARGET_BYTES, THUMB_HARD_BYTES, "缩略图")
 
+  const displayDims =
+    jpegDimensions(displayData.toUint8Array() ?? new Uint8Array()) ?? {
+      width: display.width,
+      height: display.height,
+    }
+  const thumbDims =
+    jpegDimensions(thumbData.toUint8Array() ?? new Uint8Array()) ?? {
+      width: thumb.width,
+      height: thumb.height,
+    }
   return {
     displayData,
     thumbData,
-    width: display.width,
-    height: display.height,
-    thumbWidth: thumb.width,
-    thumbHeight: thumb.height,
+    width: displayDims.width,
+    height: displayDims.height,
+    thumbWidth: thumbDims.width,
+    thumbHeight: thumbDims.height,
     displayBytes: displayData.size,
     thumbBytes: thumbData.size,
     preview: thumb,

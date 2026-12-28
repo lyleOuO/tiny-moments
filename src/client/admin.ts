@@ -111,6 +111,7 @@ interface SiteSettings {
   site_description?: string;
   cover_url?: string | null;
   avatar_url?: string | null;
+  background_url?: string | null;
   [key: string]: unknown;
 }
 
@@ -165,8 +166,8 @@ function setAssetStatus(message: string, state?: "pending" | "success" | "error"
     : "tm-site-asset-status";
 }
 
-function wireSiteAsset(kind: "cover" | "avatar"): void {
-  const label = kind === "cover" ? "封面" : "头像";
+function wireSiteAsset(kind: "cover" | "avatar" | "background"): void {
+  const label = kind === "cover" ? "封面" : kind === "avatar" ? "头像" : "背景图";
   const fileInput = $<HTMLInputElement>(`${kind}-file`);
   const removeButton = $<HTMLButtonElement>(`${kind}-remove`);
   const preview = $<HTMLImageElement>(`${kind}-preview`);
@@ -257,6 +258,7 @@ function wireSiteAsset(kind: "cover" | "avatar"): void {
 
 wireSiteAsset("cover");
 wireSiteAsset("avatar");
+wireSiteAsset("background");
 
 // ---- Storage statistics (server-rendered first, refreshed from the API) ----
 interface StorageStats {
@@ -268,6 +270,7 @@ interface StorageStats {
   total_bytes: number;
   cover_bytes?: number;
   avatar_bytes?: number;
+  background_bytes?: number;
   pending_uploads?: number;
   pending_media?: number;
   deleting_media?: number;
@@ -300,6 +303,9 @@ async function refreshStats(): Promise<void> {
     }
     if (stats.avatar_bytes !== undefined) {
       set("stat-avatar", formatBytes(stats.avatar_bytes));
+    }
+    if (stats.background_bytes !== undefined) {
+      set("stat-background", formatBytes(stats.background_bytes));
     }
     if (stats.deleting_media !== undefined) {
       set("stat-deleting", String(stats.deleting_media));

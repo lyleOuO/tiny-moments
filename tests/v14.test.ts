@@ -20,7 +20,7 @@ const settings: SiteSettings = {
   site_description: "祝你好运",
   site_timezone: "Asia/Shanghai",
   cover: null,
-  avatar: null,
+  avatar: null, background: null,
 };
 
 function mediaRow(index: number): MediaRow {

@@ -12,7 +12,7 @@ import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings 
 
 // ---------------------------------------------------------------- settings
 
-function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar"): SiteSettings["cover"] {
+function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar" | "background"): SiteSettings["cover"] {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<SiteAsset>;
@@ -40,7 +40,7 @@ function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar"): Site
 
 export async function getSettings(env: Env): Promise<SiteSettings> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media')",
+    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'background_media')",
   ).all<{ key: string; value: string }>();
   const map = new Map(rows.results.map((r) => [r.key, r.value]));
   return {
@@ -49,6 +49,7 @@ export async function getSettings(env: Env): Promise<SiteSettings> {
     site_timezone: map.get("site_timezone") || "Asia/Shanghai",
     cover: parseSiteAsset(map.get("cover_media"), "cover"),
     avatar: parseSiteAsset(map.get("avatar_media"), "avatar"),
+    background: parseSiteAsset(map.get("background_media"), "background"),
   };
 }
 
@@ -290,7 +291,11 @@ export async function isKeyReferenced(env: Env, r2Key: string): Promise<boolean>
     .first<{ id: string }>();
   if (pending) return true;
   const settings = await getSettings(env);
-  return settings.cover?.key === r2Key || settings.avatar?.key === r2Key;
+  return (
+    settings.cover?.key === r2Key ||
+    settings.avatar?.key === r2Key ||
+    settings.background?.key === r2Key
+  );
 }
 
 /**
@@ -360,6 +365,7 @@ export interface StorageStats extends StorageSummary {
   cleanupTasks: number;
   coverBytes: number;
   avatarBytes: number;
+  backgroundBytes: number;
 }
 
 /** Admin storage statistics from D1 metadata (PRD 10.8). */
@@ -388,9 +394,10 @@ export async function getStorageStats(env: Env): Promise<StorageStats> {
     .reduce((sum, r) => sum + r.n, 0);
   const coverBytes = settings.cover?.size ?? 0;
   const avatarBytes = settings.avatar?.size ?? 0;
+  const backgroundBytes = settings.background?.size ?? 0;
   return {
     ...summary,
-    totalBytes: summary.totalBytes + coverBytes + avatarBytes,
+    totalBytes: summary.totalBytes + coverBytes + avatarBytes + backgroundBytes,
     postCount: posts?.n ?? 0,
     pendingUploads: pendingCount,
     pendingMedia: pendingCount + countBy("pending"),
@@ -399,6 +406,7 @@ export async function getStorageStats(env: Env): Promise<StorageStats> {
     cleanupTasks: cleanup?.n ?? 0,
     coverBytes,
     avatarBytes,
+    backgroundBytes,
   };
 }
 
@@ -431,6 +439,7 @@ async function referencedKeys(env: Env, now: number): Promise<Set<string>> {
   const settings = await getSettings(env);
   if (settings.cover) referenced.add(settings.cover.key);
   if (settings.avatar) referenced.add(settings.avatar.key);
+  if (settings.background) referenced.add(settings.background.key);
   return referenced;
 }
 
