@@ -1,16 +1,96 @@
 import { resolveVersions } from "../lib/images";
-import { formatCardTime } from "../lib/util";
 import { mediaUrls, type PhotoWallItem } from "../services/store";
 
 /**
- * Photo wall items (2026-12-29): CSS-columns masonry (2 columns on
- * phones, 3 wider) so every image keeps its natural ratio — width/
- * height attributes reserve the box before the lazy thumb loads, no
- * CLS. Clicking opens PhotoSwipe over the whole loaded wall; under
- * each image a caption row carries the post date and a 「原动态」 link
- * back to the post (the chosen jump-back entry). Private images only
- * ever reach the admin and carry a lock pill.
+ * Photo album /photos (2026-12-29, Weibo 我的相册 reference): month
+ * groups newest-first — a left label column (big 「12月」, small year
+ * below unless it is the current year) beside a 3-column square-crop
+ * grid (object-fit: cover, small gaps, no text inside the grid).
+ * Clicking opens PhotoSwipe at the original ratio; a small corner
+ * link jumps back to the original post. Private images only ever
+ * reach the admin and carry a lock corner badge. Auto-load fragments
+ * render the same groups; app.ts merges a fragment's first group
+ * into the wall's last group when the month continues across pages,
+ * so the month label never repeats.
  */
+export function photoMonthKey(ts: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date(ts));
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}`;
+}
+
+export interface PhotoMonthGroup {
+  key: string;
+  year: string;
+  month: string;
+  items: PhotoWallItem[];
+}
+
+export function groupPhotosByMonth(
+  photos: PhotoWallItem[],
+  timeZone: string,
+): PhotoMonthGroup[] {
+  const groups: PhotoMonthGroup[] = [];
+  for (const item of photos) {
+    let key: string;
+    try {
+      key = photoMonthKey(item.postCreatedAt, timeZone);
+    } catch {
+      key = photoMonthKey(item.postCreatedAt, "Asia/Shanghai");
+    }
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) {
+      last.items.push(item);
+    } else {
+      const [year, month] = key.split("-");
+      groups.push({ key, year, month, items: [item] });
+    }
+  }
+  return groups;
+}
+
+export function PhotoWallGroups(props: {
+  photos: PhotoWallItem[];
+  timeZone: string;
+  now?: number;
+}) {
+  const groups = groupPhotosByMonth(props.photos, props.timeZone);
+  let currentYear: string;
+  try {
+    currentYear = photoMonthKey(props.now ?? Date.now(), props.timeZone).slice(0, 4);
+  } catch {
+    currentYear = photoMonthKey(props.now ?? Date.now(), "Asia/Shanghai").slice(0, 4);
+  }
+  return (
+    <>
+      {groups.map((group) => (
+        <section
+          class="tm-photo-group"
+          data-month-key={group.key}
+          aria-label={`${group.year}年${Number(group.month)}月照片`}
+        >
+          <div class="tm-photo-month" aria-hidden="true">
+            <span class="tm-photo-month-num">{group.month}月</span>
+            {group.year !== currentYear ? (
+              <span class="tm-photo-month-year">{group.year}</span>
+            ) : null}
+          </div>
+          <div class="tm-photo-grid">
+            {group.items.map((item) => (
+              <PhotoWallItemView item={item} timeZone={props.timeZone} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
 export function PhotoWallItemView(props: {
   item: PhotoWallItem;
   timeZone: string;
@@ -44,7 +124,7 @@ export function PhotoWallItemView(props: {
         <img
           src={urls.thumbUrl}
           srcset={srcset}
-          sizes="(max-width: 639px) 50vw, 220px"
+          sizes="(max-width: 712px) 30vw, 200px"
           width={resolved.thumbWidth ?? resolved.width ?? undefined}
           height={resolved.thumbHeight ?? resolved.height ?? undefined}
           alt="动态图片"
@@ -55,7 +135,7 @@ export function PhotoWallItemView(props: {
           图片加载失败
         </span>
         {isPrivate ? (
-          <span class="tm-photo-lock">
+          <span class="tm-photo-lock" aria-hidden="true">
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -63,23 +143,32 @@ export function PhotoWallItemView(props: {
               stroke-width="2"
               stroke-linecap="round"
               stroke-linejoin="round"
-              aria-hidden="true"
             >
               <rect x="5" y="11" width="14" height="9" rx="2" />
               <path d="M8 11V8a4 4 0 0 1 8 0v3" />
             </svg>
-            仅自己可见
           </span>
         ) : null}
       </a>
-      <figcaption class="tm-photo-caption">
-        <time datetime={new Date(item.postCreatedAt).toISOString()}>
-          {formatCardTime(item.postCreatedAt, Date.now(), props.timeZone)}
-        </time>
-        <a class="tm-photo-origin" href={`/post/${item.postId}`}>
-          原动态
-        </a>
-      </figcaption>
+      <a
+        class="tm-photo-origin"
+        href={`/post/${item.postId}`}
+        aria-label="查看原动态"
+        title="原动态"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M7 17 17 7" />
+          <path d="M8 7h9v9" />
+        </svg>
+      </a>
     </figure>
   );
 }

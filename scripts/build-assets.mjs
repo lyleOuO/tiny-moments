@@ -33,6 +33,7 @@ const CLIENT_ENTRIES = [
   { key: "editor", file: "editor" },
   { key: "admin", file: "admin" },
   { key: "login", file: "login" },
+  { key: "theme", file: "theme" },
 ];
 
 function readManifest() {
@@ -45,6 +46,7 @@ function readManifest() {
     editorCss: "/dist/editor.css",
     adminJs: "/dist/admin.js",
     loginJs: "/dist/login.js",
+    themeJs: "/dist/theme.js",
     webpEncoderJs: "/dist/webp-encoder.js",
     webpWasm: "/dist/webp_enc.wasm",
     webpWasmSimd: "/dist/webp_enc_simd.wasm",
@@ -72,6 +74,7 @@ export const ASSETS = {
   editorCss: ${JSON.stringify(assets.editorCss)},
   adminJs: ${JSON.stringify(assets.adminJs)},
   loginJs: ${JSON.stringify(assets.loginJs)},
+  themeJs: ${JSON.stringify(assets.themeJs)},
   webpEncoderJs: ${JSON.stringify(assets.webpEncoderJs)},
   webpWasm: ${JSON.stringify(assets.webpWasm)},
   webpWasmSimd: ${JSON.stringify(assets.webpWasmSimd)},
@@ -110,7 +113,7 @@ function buildCss(assets) {
 
 async function buildJs(assets) {
   mkdirSync(distDir, { recursive: true });
-  removeMatching(/^(app|admin|login|webp-encoder|chunk)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$|^webp_enc(_simd)?-[A-Za-z0-9]+\.wasm$/);
+  removeMatching(/^(app|admin|login|theme|webp-encoder|chunk)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$|^webp_enc(_simd)?-[A-Za-z0-9]+\.wasm$/);
   const result = await esbuild.build({
     entryPoints: CLIENT_ENTRIES.map((entry) => join(root, "src", "client", `${entry.file}.ts`)),
     bundle: true,

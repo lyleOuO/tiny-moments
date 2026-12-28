@@ -98,7 +98,7 @@
        before the sliders existed; the layout injects the saved values
        as these same variables (light + dark) after this stylesheet. */
     --tm-veil: 6%;
-    --tm-panel: 55%;
+    --tm-panel: 82%;
     --tm-bg-blur: 3px;
     --tm-card-shadow: 0 2px 14px rgb(31 35 40 / 0.07);
 
@@ -131,24 +131,25 @@
     /* Layout sizes (PRD 4.1 / 4.2). */
     --tm-content-width: 680px;
     --tm-page-gutter: 16px;
-    --tm-cover-height: 180px;
-    --tm-avatar-size: 56px;
+    --tm-cover-height: 240px;
+    --tm-avatar-size: 72px;
     --tm-touch-target: 44px;
   }
 
   @media (min-width: 768px) {
     :root {
-      --tm-cover-height: 300px;
-      --tm-avatar-size: 72px;
+      --tm-cover-height: 320px;
+      --tm-avatar-size: 88px;
     }
   }
 
-  /* Dark mode follows the system only (2026-12-28 owner decision; no
-     manual toggle, no PWA): flip the same tokens, everything else —
+  /* Dark mode: system by default, manual light/system/dark switch in
+     the footer (2026-12-29 owner request; data-theme on <html> set
+     pre-paint by theme.js, stored in localStorage): flip the same
+     tokens, everything else —
      public feed, admin daisyUI theme mapping, EasyMDE overrides —
      inherits. Body/muted text keep >= 4.5:1 on the dark background. */
-  @media (prefers-color-scheme: dark) {
-    :root {
+  :root[data-theme="dark"] {
       color-scheme: dark;
       --tm-bg: #161412;
       --tm-surface: #201d1a;
@@ -172,7 +173,35 @@
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
       --tm-veil: 20%;
-      --tm-panel: 60%;
+      --tm-panel: 87%;
+      --tm-card-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --tm-bg: #161412;
+      --tm-surface: #201d1a;
+      --tm-surface-muted: #2a2622;
+      --tm-text: #ece7df;
+      --tm-text-muted: #a89f93;
+      --tm-border: #3a352f;
+      --tm-primary: #14b8a6;
+      --tm-primary-hover: #2dd4bf;
+      --tm-primary-soft: #123b36;
+      --tm-primary-text: #06231f;
+      --tm-danger: #f97066;
+      --tm-danger-hover: #fda29b;
+      --tm-danger-soft: #3a1d1a;
+      --tm-success: #32d583;
+      --tm-success-soft: #123527;
+      --tm-warning: #fdb022;
+      --tm-warning-soft: #3a2c10;
+      --tm-info: #84adff;
+      --tm-info-soft: #1c2b4a;
+      --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+      --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
+      --tm-veil: 20%;
+      --tm-panel: 87%;
       --tm-card-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
     }
   }
@@ -181,8 +210,11 @@
     -webkit-text-size-adjust: 100%;
     color-scheme: light;
   }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
   @media (prefers-color-scheme: dark) {
-    html {
+    html:not([data-theme="light"]) {
       color-scheme: dark;
     }
   }
@@ -263,7 +295,7 @@
      card gaps and footer. The only translucent surfaces are the
      local ones: post cards (.tm-post), photo-wall mini cards
      (.tm-photo) and admin form cards, whose opacity is the card
-     appearance slider (--tm-panel, default 55% / dark 60%).
+     appearance slider (--tm-panel, default 82% / dark 87%).
      Text that sits straight on the image (info row, archive, footer,
      page heads) gets a soft halo in the page-bg colour plus the
      darkened/lightened muted tokens below, instead of a panel. */
@@ -314,8 +346,12 @@
     --tm-text: #1c1c1a;
     --tm-text-muted: #1f262e;
   }
+  :root[data-theme="dark"] body.tm-has-bg {
+    --tm-text: #f5f0e8;
+    --tm-text-muted: #e6ddd0;
+  }
   @media (prefers-color-scheme: dark) {
-    body.tm-has-bg {
+    :root:not([data-theme="light"]) body.tm-has-bg {
       --tm-text: #f5f0e8;
       --tm-text-muted: #e6ddd0;
     }
@@ -349,6 +385,44 @@
   }
   .tm-footer-link:hover {
     color: var(--tm-primary);
+  }
+  /* Theme capsule switch (2026-12-29): light / system / dark,
+     appended below the unchanged footer lines. */
+  .tm-theme-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: var(--tm-space-2);
+    padding: 3px;
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-full);
+    background: color-mix(in srgb, var(--tm-surface) 72%, transparent);
+  }
+  .tm-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--tm-radius-full);
+    background: transparent;
+    color: var(--tm-text-muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-theme-btn svg {
+    width: 19px;
+    height: 19px;
+  }
+  .tm-theme-btn.is-active {
+    background: var(--tm-surface);
+    color: var(--tm-text);
+    box-shadow: var(--tm-shadow-sm);
+  }
+  body.tm-has-bg .tm-theme-switch {
+    backdrop-filter: blur(var(--tm-bg-blur));
+    -webkit-backdrop-filter: blur(var(--tm-bg-blur));
   }
 
   /* Safe-area helpers for notched phones / home indicator. */
@@ -579,11 +653,17 @@
   .tm-profile {
     margin-bottom: var(--tm-space-2);
   }
+  /* Full-bleed cover (2026-12-29, WeChat-Moments reference): breaks
+     out of the content column to both viewport edges and flush to the
+     page top (cancelling .tm-main top padding), square corners, no
+     side inset. Overflow stays visible so the avatar can hang below;
+     the image/fallback/scrim are absolutely positioned inside. */
   .tm-cover {
     position: relative;
+    width: 100vw;
+    margin-top: calc(-1 * var(--tm-space-4));
+    margin-left: calc(50% - 50vw);
     height: var(--tm-cover-height);
-    overflow: hidden;
-    border-radius: var(--tm-radius-lg);
     background: var(--tm-surface-muted);
   }
   /* No-cover fallback: primary-token gradient, same box, no collapse. */
@@ -608,47 +688,46 @@
     object-fit: cover;
     object-position: center;
   }
-  /* Bottom scrim keeps identity text readable on any cover (PRD 4.2). */
+  /* Bottom scrim keeps the name readable on any cover; lighter than
+     the old inset cover so the photo itself stays vivid. */
   .tm-cover::after {
     content: "";
     position: absolute;
     inset: auto 0 0;
-    height: 82%;
+    height: 55%;
     background: linear-gradient(
       to top,
-      rgb(0 0 0 / 0.74),
-      rgb(0 0 0 / 0.46) 48%,
-      rgb(0 0 0 / 0.12) 78%,
+      rgb(0 0 0 / 0.68),
+      rgb(0 0 0 / 0.28) 55%,
       transparent
     );
     pointer-events: none;
   }
-  /* Identity bottom-right, WeChat-Moments style (PRD v1.4 4.2):
-     name/description right-aligned, avatar at the far right. */
+  /* Identity row aligned to the content column's right edge (mobile:
+     page gutter), shifted down half the avatar so the square avatar
+     hangs over the cover's bottom edge, WeChat style. The text block
+     pads itself back up inside the cover. */
   .tm-cover-identity {
     position: absolute;
     z-index: 1;
-    left: 0;
-    right: 0;
+    left: 50%;
     bottom: 0;
+    transform: translate(-50%, calc(var(--tm-avatar-size) / 2));
+    width: min(100vw, calc(var(--tm-content-width) + 2 * var(--tm-page-gutter)));
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: flex-end;
     gap: var(--tm-space-3);
-    padding: var(--tm-space-4);
+    padding-inline: max(var(--tm-page-gutter), env(safe-area-inset-left))
+      max(var(--tm-page-gutter), env(safe-area-inset-right));
     color: var(--tm-on-cover);
-  }
-  @media (min-width: 768px) {
-    .tm-cover-identity {
-      padding-right: var(--tm-space-5);
-    }
   }
   .tm-avatar {
     flex: none;
     width: var(--tm-avatar-size);
     height: var(--tm-avatar-size);
     border: 2px solid var(--tm-surface);
-    border-radius: var(--tm-radius-full);
+    border-radius: 12px;
     background: var(--tm-primary-soft);
     box-shadow: var(--tm-shadow-md);
     object-fit: cover;
@@ -668,9 +747,11 @@
     flex: 1 1 auto;
     min-width: 0;
     /* Reserve the avatar + gap so name/description can never slide
-       underneath the avatar, however long they are (375px included). */
+       underneath the avatar, however long they are (375px included);
+       bottom padding lifts the text back inside the cover, above the
+       hanging avatar's midline. */
     max-width: calc(100% - var(--tm-avatar-size) - var(--tm-space-3));
-    padding-bottom: var(--tm-space-1);
+    padding-bottom: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2));
     text-align: right;
   }
   .tm-cover-name {
@@ -707,6 +788,8 @@
 
   /* Weibo-style info row: counts / latest update, no social chrome. */
   .tm-profile-meta {
+    /* Clear the avatar hanging half below the cover. */
+    margin-top: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2));
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -836,6 +919,22 @@
     font-size: var(--tm-text-sm);
     line-height: 1.5;
     white-space: nowrap;
+  }
+  /* Whole feed card clicks through to detail (app.ts delegation);
+     the footer time is the real link for keyboard / no-JS. */
+  .tm-post.is-clickable {
+    cursor: pointer;
+  }
+  .tm-post-detail-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    text-decoration: none;
+  }
+  .tm-post-detail-link:hover {
+    color: var(--tm-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   /* Pinned posts + year/month archive + auto-load + back-to-top
@@ -1216,16 +1315,17 @@
     opacity: 0.75;
   }
 
-  /* ---- Photo wall /photos (2026-12-29) -------------------------------
-     CSS-columns masonry: natural ratios preserved, width/height attrs
-     reserve each box (no CLS), 2 columns at 375px, 3 wider. Each item
-     is a mini card with a caption row (date + 原动态 link). */
+  /* ---- Photo album /photos (2026-12-29, Weibo 我的相册) ----------
+     Month groups newest-first: left label column (big month, small
+     year unless current year) + 3-column square-crop grid, small
+     gaps, no text inside the grid. Corner controls only: lock badge
+     (private, admin only) and a small 原动态 jump link. */
   .tm-photos-head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--tm-space-2) var(--tm-space-3);
-    margin-bottom: var(--tm-space-3);
+    margin-bottom: var(--tm-space-4);
   }
   .tm-photos-title {
     font-size: var(--tm-text-xl);
@@ -1237,36 +1337,56 @@
     font-size: var(--tm-text-sm);
   }
   .tm-photo-wall {
-    columns: 2;
-    column-gap: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--tm-space-5);
+  }
+  .tm-photo-group {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: var(--tm-space-3);
+    align-items: start;
   }
   @media (min-width: 640px) {
-    .tm-photo-wall {
-      columns: 3;
+    .tm-photo-group {
+      grid-template-columns: 64px minmax(0, 1fr);
     }
   }
-  .tm-photo {
-    break-inside: avoid;
-    margin: 0 0 12px;
-    padding: 6px 6px 2px;
-    border: 1px solid var(--tm-border);
-    border-radius: 16px;
-    background: var(--tm-surface);
-    box-shadow: var(--tm-card-shadow);
+  .tm-photo-month {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+    padding-top: 2px;
   }
-  body.tm-has-bg .tm-photo {
-    border-color: color-mix(in srgb, var(--tm-border) 65%, transparent);
-    background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent);
-    backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
-    -webkit-backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
+  .tm-photo-month-num {
+    font-size: 1.375rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tm-photo-month-year {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .tm-photo {
+    position: relative;
+    margin: 0;
   }
   .tm-photo-item {
-    border-radius: 11px;
+    aspect-ratio: 1 / 1;
+    border-radius: 4px;
   }
   .tm-photo-item img {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
+    object-fit: cover;
   }
   .tm-photo-lock {
     position: absolute;
@@ -1274,47 +1394,38 @@
     right: 6px;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 2px 8px;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
     border-radius: var(--tm-radius-full);
     background: rgb(0 0 0 / 0.55);
     color: #ffffff;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.5;
     pointer-events: none;
   }
   .tm-photo-lock svg {
-    width: 12px;
-    height: 12px;
-    flex: none;
+    width: 13px;
+    height: 13px;
   }
-  .tm-photo-caption {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--tm-space-2);
-    padding: 4px 4px 2px;
-    color: var(--tm-text-muted);
-    font-size: 0.8125rem;
-    line-height: 1.5;
-  }
-  .tm-photo-caption time {
-    white-space: nowrap;
-  }
-  /* Padding grows the hit area toward 44px without growing the row. */
   .tm-photo-origin {
-    padding: 0.65rem 0.3rem;
-    margin: -0.65rem -0.3rem;
-    color: var(--tm-primary);
-    font-weight: 600;
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--tm-radius-full);
+    background: rgb(0 0 0 / 0.45);
+    color: #ffffff;
     text-decoration: none;
-    white-space: nowrap;
+  }
+  .tm-photo-origin svg {
+    width: 15px;
+    height: 15px;
   }
   .tm-photo-origin:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    background: rgb(0 0 0 / 0.65);
   }
 
   /* ---- Appearance settings (admin 站点 section) ----------------------- */

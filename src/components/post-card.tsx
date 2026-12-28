@@ -13,7 +13,10 @@ import { ImageGrid } from "./image-grid";
  * 「全文」 collapse unchanged), full date-time bottom-left. Pinned and
  * normal posts share the exact same card — only the marker differs.
  * No date-group headings anywhere: the feed is a continuous card list.
- * Detail is the same card with the body uncollapsed.
+ * Detail is the same card with the body uncollapsed. Feed cards are
+ * whole-card clickable to the detail page (app.ts delegation, with
+ * image/link/全文/selection exclusions); the footer time is the real
+ * keyboard-reachable detail link. Detail cards never self-navigate.
  */
 export function PostCard(props: {
   post: PostWithMedia;
@@ -29,11 +32,18 @@ export function PostCard(props: {
   const maybeLong = !detail && hasBody && likelyLongPost(post.content);
   const isPrivate = post.visibility === "private";
   const isPinned = post.pinned_at !== null && post.pinned_at !== undefined;
+  const detailHref = `/post/${post.id}`;
+  const timeLabel = formatCardTime(
+    post.created_at,
+    Date.now(),
+    settings?.site_timezone ?? "Asia/Shanghai",
+  );
   return (
     <article
-      class={`tm-post${props.located ? " is-located" : ""}`}
+      class={`tm-post${detail ? "" : " is-clickable"}${props.located ? " is-located" : ""}`}
       id={`post-${post.id}`}
       data-post-id={post.id}
+      data-detail-href={detail ? undefined : detailHref}
     >
       <div class="tm-post-head">
         {settings?.avatar ? (
@@ -120,16 +130,24 @@ export function PostCard(props: {
       ) : null}
       <ImageGrid post={post} detail={detail} />
       <div class="tm-post-foot">
-        <time
-          class="tm-post-time"
-          datetime={new Date(post.created_at).toISOString()}
-        >
-          {formatCardTime(
-            post.created_at,
-            Date.now(),
-            settings?.site_timezone ?? "Asia/Shanghai",
-          )}
-        </time>
+        {detail ? (
+          <time
+            class="tm-post-time"
+            datetime={new Date(post.created_at).toISOString()}
+          >
+            {timeLabel}
+          </time>
+        ) : (
+          <a
+            class="tm-post-time tm-post-detail-link"
+            href={detailHref}
+            aria-label={`查看 ${timeLabel} 的动态详情`}
+          >
+            <time datetime={new Date(post.created_at).toISOString()}>
+              {timeLabel}
+            </time>
+          </a>
+        )}
       </div>
     </article>
   );

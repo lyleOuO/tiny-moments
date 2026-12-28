@@ -212,8 +212,8 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
     expect(css).not.toContain("blur(2px)");
     expect(css).toContain("--tm-veil: 6%");
     expect(css).toContain("--tm-veil: 20%");
-    expect(css).toContain("--tm-panel: 55%");
-    expect(css).toContain("--tm-panel: 60%");
+    expect(css).toContain("--tm-panel: 82%");
+    expect(css).toContain("--tm-panel: 87%");
     expect(css).toContain(
       "background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent)",
     );

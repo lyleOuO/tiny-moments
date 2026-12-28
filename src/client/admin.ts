@@ -220,7 +220,11 @@ if (appearanceForm) {
 
   const applyPreview = () => {
     const appearance = readAppearance();
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const themeChoice = document.documentElement.dataset.theme;
+    const dark =
+      themeChoice === "dark" ||
+      (themeChoice !== "light" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches);
     const vars = appearanceVars(appearance)[dark ? "dark" : "light"];
     const root = document.documentElement.style;
     root.setProperty("--tm-veil", vars.veil);
@@ -295,7 +299,7 @@ if (appearanceForm) {
   $("appearance-reset")?.addEventListener("click", () => {
     const d = appearanceForm.dataset;
     if (veilInput) veilInput.value = d.defaultVeil ?? "6";
-    if (panelInput) panelInput.value = d.defaultPanel ?? "55";
+    if (panelInput) panelInput.value = d.defaultPanel ?? "82";
     if (blurInput) blurInput.value = d.defaultBlur ?? "3";
     setPrimary(d.defaultPrimary ?? "#0f766e");
     void saveAppearance("已恢复默认外观。");

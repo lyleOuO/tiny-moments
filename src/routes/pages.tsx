@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { AdminShell } from "../components/admin-shell";
 import { CoverProfile } from "../components/cover-profile";
 import { Layout, NotFoundPage } from "../components/layout";
-import { PhotoWallItemView } from "../components/photo-wall";
+import { PhotoWallGroups } from "../components/photo-wall";
 import { PostCard } from "../components/post-card";
 import {
   APPEARANCE_DEFAULTS,
@@ -269,8 +269,9 @@ pages.get("/post/:id", async (c) => {
 const PHOTOS_PAGE_SIZE = 24;
 
 /**
- * Photo wall /photos (2026-12-29): every visible post image, newest
- * post first, masonry grid, PhotoSwipe on click, caption link back to
+ * Photo album /photos (2026-12-29, Weibo 我的相册 style): every
+ * visible post image grouped by month newest-first, left month label
+ * + 3-column square grid, PhotoSwipe on click, corner link back to
  * the original post. Visitors see public images only; the admin also
  * sees private ones with a lock mark — the same口径 as feed/detail/
  * media proxy. Pagination reuses the cursor pattern: the load-more
@@ -297,11 +298,7 @@ pages.get("/photos", async (c) => {
     c.header("cache-control", "private, no-store");
     if (nextCursor) c.header("x-next-cursor", nextCursor);
     return c.html(
-      <>
-        {photos.map((item) => (
-          <PhotoWallItemView item={item} timeZone={settings.site_timezone} />
-        ))}
-      </>,
+      <PhotoWallGroups photos={photos} timeZone={settings.site_timezone} />,
     );
   }
   const loadMoreHref = nextCursor
@@ -313,7 +310,7 @@ pages.get("/photos", async (c) => {
       kind="public"
       isAdmin={admin}
       meta={{
-        title: `照片墙 · ${settings.site_name}`,
+        title: `我的相册 · ${settings.site_name}`,
         description: `${settings.site_name} 的全部照片`,
         noindex: admin,
       }}
@@ -324,7 +321,7 @@ pages.get("/photos", async (c) => {
         </a>
       </nav>
       <div class="tm-photos-head">
-        <h1 class="tm-photos-title">照片墙</h1>
+        <h1 class="tm-photos-title">我的相册</h1>
         <span class="tm-photos-count">共 {total} 张</span>
       </div>
       {photos.length === 0 ? (
@@ -339,9 +336,7 @@ pages.get("/photos", async (c) => {
       ) : (
         <>
           <div id="photo-wall" class="tm-photo-wall" data-lightbox-group>
-            {photos.map((item) => (
-              <PhotoWallItemView item={item} timeZone={settings.site_timezone} />
-            ))}
+            <PhotoWallGroups photos={photos} timeZone={settings.site_timezone} />
           </div>
           {nextCursor ? (
             <div class="tm-load-more-wrap">

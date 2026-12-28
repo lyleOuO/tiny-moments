@@ -374,6 +374,48 @@ function installExpandToggle(): void {
   });
 }
 
+// ---------------------------------------------------------- card -> detail
+
+/**
+ * Whole-card click to detail (2026-12-29, owner request): feed /
+ * archive / pinned / auto-loaded cards carry data-detail-href; a click
+ * anywhere on the card navigates EXCEPT on interactive descendants —
+ * images (lightbox), body links, the 全文/收起 toggle, buttons and
+ * form controls keep their own behaviour — and never while the reader
+ * has a text selection (selecting/copying must not navigate). The
+ * footer time is a real <a>, so keyboard / no-JS navigation works
+ * without this handler; detail-page cards have no data-detail-href
+ * and never self-navigate. Modifier/middle clicks keep browser
+ * semantics via the time link instead of being hijacked here.
+ */
+export const CARD_NAV_EXCLUDE_SELECTOR =
+  "a, button, input, textarea, select, label, [data-expand-toggle], [data-lightbox-item]";
+
+export function cardNavigationHref(
+  target: { closest?: (selector: string) => unknown } | null | undefined,
+  selectionText: string,
+): string | null {
+  if (!target?.closest) return null;
+  if (selectionText.trim().length > 0) return null;
+  if (target.closest(CARD_NAV_EXCLUDE_SELECTOR)) return null;
+  const card = target.closest("[data-detail-href]") as
+    | { getAttribute?: (name: string) => string | null }
+    | null;
+  return card?.getAttribute?.("data-detail-href") || null;
+}
+
+function installCardNavigation(): void {
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const href = cardNavigationHref(
+      event.target as Element | null,
+      window.getSelection()?.toString() ?? "",
+    );
+    if (href) window.location.assign(href);
+  });
+}
+
 // --------------------------------------------------------------- load more
 
 interface ApiMedia {
@@ -490,8 +532,10 @@ function cardHtml(post: ApiPost): string {
   const marks =
     pinBadge || badge ? `<span class="tm-post-marks">${pinBadge}${badge}</span>` : "";
   const head = `<div class="tm-post-head">${avatar}<span class="tm-post-author">${escapeHtml(siteName)}</span>${marks}</div>`;
-  const foot = `<div class="tm-post-foot"><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${cardTimeLabel(post.created_at)}</time></div>`;
-  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${head}${body}${mediaHtml(post)}${foot}</article>`;
+  const label = cardTimeLabel(post.created_at);
+  const detailHref = `/post/${id}`;
+  const foot = `<div class="tm-post-foot"><a class="tm-post-time tm-post-detail-link" href="${detailHref}" aria-label="查看 ${escapeHtml(label)} 的动态详情"><time datetime="${new Date(post.created_at).toISOString()}">${escapeHtml(label)}</time></a></div>`;
+  return `<article class="tm-post is-clickable" id="post-${id}" data-post-id="${id}" data-detail-href="${detailHref}">${head}${body}${mediaHtml(post)}${foot}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {
@@ -656,6 +700,28 @@ function installPhotoLoadMore(): void {
       const holder = document.createElement("div");
       holder.innerHTML = html;
       watchBrokenImages(holder);
+      // Month-group continuity: if the fragment's first group is the
+      // same month as the wall's last group, merge its cells into
+      // that grid instead of repeating the month label.
+      const lastGroup = wall!.querySelector<HTMLElement>(
+        ".tm-photo-group:last-of-type",
+      );
+      const firstGroup = holder.querySelector<HTMLElement>(".tm-photo-group");
+      if (
+        lastGroup &&
+        firstGroup &&
+        lastGroup.dataset.monthKey &&
+        lastGroup.dataset.monthKey === firstGroup.dataset.monthKey
+      ) {
+        const lastGrid = lastGroup.querySelector(".tm-photo-grid");
+        const firstGrid = firstGroup.querySelector(".tm-photo-grid");
+        if (lastGrid && firstGrid) {
+          while (firstGrid.firstElementChild) {
+            lastGrid.appendChild(firstGrid.firstElementChild);
+          }
+          firstGroup.remove();
+        }
+      }
       while (holder.firstElementChild) {
         wall!.appendChild(holder.firstElementChild);
       }
@@ -741,6 +807,7 @@ if (typeof document !== "undefined") {
   );
   installLightboxInterception();
   installExpandToggle();
+  installCardNavigation();
   // Publish-then-locate: bring the just-published post into view.
   const located = document.querySelector<HTMLElement>(".tm-post.is-located");
   if (located) {

@@ -4,7 +4,11 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { Layout } from "../src/components/layout";
-import { PhotoWallItemView } from "../src/components/photo-wall";
+import {
+  PhotoWallGroups,
+  PhotoWallItemView,
+  groupPhotosByMonth,
+} from "../src/components/photo-wall";
 import { PostCard } from "../src/components/post-card";
 import {
   APPEARANCE_DEFAULTS,
@@ -17,6 +21,12 @@ import {
 import { buildExportJson, buildExportMarkdown } from "../src/lib/export-data";
 import { decodePhotoCursor, formatCardTime } from "../src/lib/util";
 import { listPhotos, type PostWithMedia } from "../src/services/store";
+import { CoverProfile } from "../src/components/cover-profile";
+import { cardNavigationHref } from "../src/client/app";
+import {
+  effectiveTheme,
+  normalizeThemeChoice,
+} from "../src/client/theme";
 import type { Env, MediaRow, SiteSettings } from "../src/types";
 
 const settings: SiteSettings = {
@@ -79,7 +89,7 @@ describe("card feed (2026-12-29 卡片式)", () => {
     expect(html.indexOf("tm-post-marks")).toBeLessThan(html.indexOf("tm-post-body"));
     const plain = await PostCard({ post: postRow(), settings }).toString();
     expect(plain).not.toContain("tm-post-marks");
-    expect(plain).toContain('class="tm-post"');
+    expect(plain).toContain('class="tm-post is-clickable"');
   });
 
   it("no date-group headings in server feed, auto-load client or CSS", () => {
@@ -117,8 +127,8 @@ describe("card feed (2026-12-29 卡片式)", () => {
 describe("appearance settings (2026-12-29)", () => {
   it("defaults reproduce the pre-slider look in both schemes", () => {
     const { light, dark } = appearanceVars(APPEARANCE_DEFAULTS);
-    expect(light).toMatchObject({ veil: "6%", panel: "55%", blur: "3px", primary: "#0f766e" });
-    expect(dark).toMatchObject({ veil: "20%", panel: "60%", blur: "3px", primary: "#14b8a6" });
+    expect(light).toMatchObject({ veil: "6%", panel: "82%", blur: "3px", primary: "#0f766e" });
+    expect(dark).toMatchObject({ veil: "20%", panel: "87%", blur: "3px", primary: "#14b8a6" });
     expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-veil:6%");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
       "@media (prefers-color-scheme:dark)",
@@ -322,7 +332,7 @@ describe("photo wall (2026-12-29)", () => {
     expect(decodePhotoCursor("garbage")).toBeNull();
   });
 
-  it("wall item: lazy thumb with ratio, lightbox anchor, 原动态 link, lock", async () => {
+  it("album cell: square crop, lightbox anchor, corner 原动态 + lock badge", async () => {
     const env = makePhotoEnv();
     const { photos } = await listPhotos(env, null, 24, true);
     const secret = photos.find((p) => p.media.id === "m-secret")!;
@@ -335,9 +345,10 @@ describe("photo wall (2026-12-29)", () => {
     expect(html).toContain('loading="lazy"');
     expect(html).toContain('width="640"');
     expect(html).toContain('href="/post/secret"');
-    expect(html).toContain("原动态");
+    expect(html).toContain('aria-label="查看原动态"');
     expect(html).toContain("tm-photo-lock");
-    expect(html).toContain("仅自己可见");
+    expect(html).toContain("查看大图（仅自己可见）");
+    expect(html).not.toContain("tm-photo-caption");
 
     const pub = photos.find((p) => p.media.id === "m-new-1")!;
     const pubHtml = await PhotoWallItemView({
@@ -366,5 +377,147 @@ describe("media row typing sanity", () => {
   it("fixture media rows satisfy MediaRow shape used by the wall", () => {
     const row = { id: "x" } as Partial<MediaRow>;
     expect(row.id).toBe("x");
+  });
+});
+
+describe("WeChat-style cover + whole-card detail click (2026-12-29)", () => {
+  it("feed card is clickable with a real time detail link; detail card is not", async () => {
+    const feed = await PostCard({ post: postRow(), settings }).toString();
+    expect(feed).toContain('class="tm-post is-clickable"');
+    expect(feed).toContain('data-detail-href="/post/p1"');
+    expect(feed).toContain('class="tm-post-time tm-post-detail-link"');
+    expect(feed).toContain('href="/post/p1"');
+    expect(feed).toMatch(/aria-label="查看 [^"]*的动态详情"/);
+    const detail = await PostCard({ post: postRow(), settings, detail: true }).toString();
+    expect(detail).not.toContain("is-clickable");
+    expect(detail).not.toContain("data-detail-href");
+    expect(detail).not.toContain("tm-post-detail-link");
+  });
+
+  it("card click excludes images, links, 全文 toggle and text selection", () => {
+    const fake = (excluded: boolean) => ({
+      closest: (selector: string) =>
+        selector.includes("data-detail-href")
+          ? { getAttribute: () => "/post/p1" }
+          : excluded
+            ? {}
+            : null,
+    });
+    // Plain card area navigates.
+    expect(cardNavigationHref(fake(false), "")).toBe("/post/p1");
+    // Interactive descendant (a/button/[data-lightbox-item]/toggle) does not.
+    expect(cardNavigationHref(fake(true), "")).toBeNull();
+    // Active text selection does not.
+    expect(cardNavigationHref(fake(false), "选中的文字")).toBeNull();
+    expect(cardNavigationHref(null, "")).toBeNull();
+    const app = readFileSync("src/client/app.ts", "utf8");
+    expect(app).toContain("[data-expand-toggle], [data-lightbox-item]");
+    expect(app).toContain("installCardNavigation();");
+    // Auto-loaded cards carry the same clickable markup + time link.
+    expect(app).toContain('data-detail-href="${detailHref}"');
+    expect(app).toContain("tm-post-detail-link");
+  });
+
+  it("cover is full-bleed with square hanging avatar; info row clears it", async () => {
+    const html = await CoverProfile({
+      settings,
+      postCount: 6,
+      imageCount: 15,
+      latestAt: null,
+    }).toString();
+    expect(html).toContain('class="tm-cover"');
+    expect(html).toContain('class="tm-cover-identity"');
+    expect(html).toContain('class="tm-avatar"');
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).toContain("width: 100vw");
+    expect(css).toContain("margin-left: calc(50% - 50vw)");
+    expect(css).toContain("margin-top: calc(-1 * var(--tm-space-4))");
+    expect(css).toContain("transform: translate(-50%, calc(var(--tm-avatar-size) / 2))");
+    expect(css).toMatch(/\.tm-avatar \{[^}]*border-radius: 12px/s);
+    expect(css).not.toMatch(/\.tm-cover \{[^}]*border-radius/s);
+    expect(css).toContain("margin-top: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2))");
+    expect(css).toContain("--tm-cover-height: 240px");
+    expect(css).toContain("--tm-avatar-size: 72px");
+    expect(css).toContain("--tm-cover-height: 320px");
+    expect(css).toContain("--tm-avatar-size: 88px");
+  });
+});
+
+describe("Weibo-style photo album groups (2026-12-29)", () => {
+  it("groups by site-tz month desc; current year omits year label", async () => {
+    const env = makePhotoEnv();
+    const { photos } = await listPhotos(env, null, 24, true);
+    const groups = groupPhotosByMonth(photos, "Asia/Shanghai");
+    expect(groups.length).toBeGreaterThan(0);
+    // Consecutive same-month items share one group, keys descending.
+    const keys = groups.map((g) => g.key);
+    expect([...keys].sort().reverse()).toEqual(keys);
+    expect(new Set(keys).size).toBe(keys.length);
+    const html = await PhotoWallGroups({
+      photos,
+      timeZone: "Asia/Shanghai",
+      now: Date.UTC(2026, 11, 29),
+    }).toString();
+    expect(html).toContain('class="tm-photo-group"');
+    expect(html).toContain("data-month-key=");
+    expect(html).toContain('class="tm-photo-month-num"');
+    expect(html).toContain('class="tm-photo-grid"');
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
+    expect(css).toMatch(/\.tm-photo-item \{[^}]*aspect-ratio: 1 \/ 1/s);
+    expect(css).toMatch(/\.tm-photo-item img \{[^}]*object-fit: cover/s);
+    const app = readFileSync("src/client/app.ts", "utf8");
+    // Cross-page same-month merge, no repeated month label.
+    expect(app).toContain("lastGroup.dataset.monthKey === firstGroup.dataset.monthKey");
+    const pages = readFileSync("src/routes/pages.tsx", "utf8");
+    expect(pages).toContain("我的相册");
+    expect(pages).toContain("PhotoWallGroups");
+  });
+});
+
+describe("footer theme switch (2026-12-29)", () => {
+  it("choice normalization + effective scheme", () => {
+    expect(normalizeThemeChoice("light")).toBe("light");
+    expect(normalizeThemeChoice("dark")).toBe("dark");
+    expect(normalizeThemeChoice("system")).toBe("system");
+    expect(normalizeThemeChoice(null)).toBe("system");
+    expect(normalizeThemeChoice("garbage")).toBe("system");
+    expect(effectiveTheme("system", true)).toBe("dark");
+    expect(effectiveTheme("system", false)).toBe("light");
+    expect(effectiveTheme("light", true)).toBe("light");
+    expect(effectiveTheme("dark", false)).toBe("dark");
+  });
+
+  it("footer lines unchanged, capsule switch appended below", async () => {
+    const html = await Layout({
+      settings,
+      kind: "public",
+      meta: { title: "t", description: "d" },
+      children: "x",
+    }).toString();
+    expect(html).toContain("记录日常的小瞬间");
+    expect(html).toContain("由");
+    expect(html).toContain("https://www.cloudflare.com");
+    expect(html).toContain("https://muse.ai");
+    expect(html).toContain("驱动");
+    expect(html).toContain('href="/photos"');
+    expect(html).toContain('class="tm-theme-switch"');
+    expect(html).toContain('data-theme-choice="light"');
+    expect(html).toContain('data-theme-choice="system"');
+    expect(html).toContain('data-theme-choice="dark"');
+    expect(html).toContain('aria-label="跟随系统"');
+    // Switch comes after the links line; theme bundle loads in head.
+    expect(html.indexOf("tm-footer-links")).toBeLessThan(
+      html.indexOf("tm-theme-switch"),
+    );
+    expect(html).toMatch(/<script src="\/dist\/theme-[A-Za-z0-9]+\.js"><\/script>/);
+    expect(html.indexOf("/dist/theme-")).toBeLessThan(html.indexOf("</head>"));
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).toContain(':root[data-theme="dark"]');
+    expect(css).toContain(':root:not([data-theme="light"])');
+    expect(css).toContain(".tm-theme-switch");
+    const appearance = readFileSync("src/lib/appearance.ts", "utf8");
+    expect(appearance).toContain('[data-theme="dark"]');
+    expect(appearance).toContain(':root:not([data-theme="light"])');
   });
 });

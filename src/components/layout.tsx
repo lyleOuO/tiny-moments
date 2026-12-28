@@ -50,9 +50,8 @@ export function Layout(props: {
         />
         <title>{meta.title}</title>
         <meta name="description" content={meta.description} />
-        {/* Browser chrome follows the system scheme, matching the CSS
-            prefers-color-scheme token flip in app.css (no manual toggle,
-            no PWA). Values mirror --tm-bg in both schemes. */}
+        {/* Browser chrome follows the effective scheme; theme.js
+            (below) rewrites these to the chosen light/dark value. */}
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f7" />
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161412" />
         {meta.noindex || kind !== "public" ? (
@@ -66,6 +65,10 @@ export function Layout(props: {
         <style
           dangerouslySetInnerHTML={{ __html: appearanceCss(settings.appearance) }}
         />
+        {/* Theme choice (light/system/dark, localStorage) applied
+            synchronously before first paint — same-origin bundle, so
+            CSP script-src 'self' needs no inline script or hash. */}
+        <script src={ASSETS.themeJs}></script>
         {kind === "public" ? (
           <noscript>
             <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible}"}</style>
@@ -144,6 +147,48 @@ export function Layout(props: {
               </>
             ) : null}
           </p>
+          {/* 明暗胶囊开关 (2026-12-29): appended below the unchanged
+              footer lines; theme.js wires clicks + persistence. */}
+          <div class="tm-theme-switch" role="group" aria-label="明暗模式">
+            <button
+              type="button"
+              class="tm-theme-btn"
+              data-theme-choice="light"
+              aria-label="浅色模式"
+              aria-pressed="false"
+              title="浅色"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="tm-theme-btn is-active"
+              data-theme-choice="system"
+              aria-label="跟随系统"
+              aria-pressed="true"
+              title="跟随系统"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="12" rx="2" />
+                <path d="M8 20h8M12 16v4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="tm-theme-btn"
+              data-theme-choice="dark"
+              aria-label="深色模式"
+              aria-pressed="false"
+              title="深色"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
+              </svg>
+            </button>
+          </div>
         </footer>
         {kind === "public" ? (
           <>

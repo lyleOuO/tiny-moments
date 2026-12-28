@@ -99,13 +99,14 @@ describe("feed layout rules (PRD v1.4 4.4)", () => {
 });
 
 describe("post card (PRD v1.4 4.2 / 4.7)", () => {
-  it("has no detail/share entry; card head + bottom-left time (2026-12-29 卡片式)", async () => {
+  it("no visible detail/share button; whole card + time link to detail (2026-12-29)", async () => {
     const html = await PostCard({ post: postRow({}) }).toString();
-    expect(html).not.toContain("详情");
+    expect(html).toContain('data-detail-href="/post/p1"');
+    expect(html).not.toContain(">详情<");
     expect(html).not.toContain("旧标题");
     expect(html).not.toContain("生成长图");
     expect(html).not.toContain("仅自己可见");
-    expect(html).toContain('class="tm-post-time"');
+    expect(html).toContain('class="tm-post-time tm-post-detail-link"');
     expect(html).toContain('class="tm-post-head"');
     expect(html).toContain('class="tm-post-foot"');
     expect(html).not.toContain("tm-post-meta");

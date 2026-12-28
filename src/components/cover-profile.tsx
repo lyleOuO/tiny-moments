@@ -8,8 +8,13 @@ import type { SiteSettings } from "../types";
  * Deliberately no social chrome: no follow button, follower counts,
  * badges, like / comment / share entries, or visitor counts.
  *
- * Cover height (desktop 300px / mobile 180px), avatar size (72px / 56px,
- * round with a ring), the bottom scrim, the no-cover gradient fallback and
+ * Cover is full-bleed edge to edge (WeChat-Moments style, owner
+ * reference 2026-12-29): no side inset, no rounding, flush to the top;
+ * the square rounded avatar hangs half below the cover's bottom edge
+ * over the page background, name/description right-aligned inside the
+ * cover beside it. Cover height (desktop 320px / mobile 240px),
+ * avatar size (88px / 72px), the bottom scrim, the no-cover gradient
+ * fallback and
  * the no-avatar initial placeholder all live in app.css (.tm-cover* /
  * .tm-avatar* / .tm-profile-meta), so the box never collapses or shifts.
  */

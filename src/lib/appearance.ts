@@ -9,7 +9,7 @@
  * slider shows while dragging is what the server will render after save.
  *
  * Defaults reproduce the pre-settings look exactly: veil 6% (dark 20%),
- * card 55% (dark 60%), backdrop blur 3px, primary teal #0f766e
+ * card 82% (dark 87%), backdrop blur 3px, primary teal #0f766e
  * (dark #14b8a6). One stored value per slider: the dark scheme derives
  * from it with the same offset the defaults have (veil +14, panel +5),
  * so untouched settings keep the old dark look and a moved slider moves
@@ -30,7 +30,7 @@ export interface AppearanceSettings {
 
 export const APPEARANCE_DEFAULTS: AppearanceSettings = {
   veil: 6,
-  panel: 55,
+  panel: 82,
   blur: 3,
   primary: "#0f766e",
 };
@@ -223,5 +223,5 @@ function varBlock(vars: AppearanceVars): string {
  */
 export function appearanceCss(appearance: AppearanceSettings): string {
   const { light, dark } = appearanceVars(appearance);
-  return `:root{${varBlock(light)}}@media (prefers-color-scheme:dark){:root{${varBlock(dark)}}}`;
+  return `:root{${varBlock(light)}}:root[data-theme="dark"]{${varBlock(dark)}}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${varBlock(dark)}}}`;
 }

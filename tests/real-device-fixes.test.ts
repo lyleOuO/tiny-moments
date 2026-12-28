@@ -104,8 +104,8 @@ describe("collapsed long post: whole lines, tight bottom (fix 2)", () => {
 describe("cover identity readable, avatar never overlaps text (fix 3)", () => {
   it("deep bottom scrim + strong text shadow", () => {
     const scrim = ruleBody(".tm-cover::after {");
-    expect(scrim).toContain("rgb(0 0 0 / 0.74)");
-    expect(scrim).toContain("height: 82%");
+    expect(scrim).toContain("rgb(0 0 0 / 0.68)");
+    expect(scrim).toContain("height: 55%");
     expect(ruleBody(".tm-cover-name {")).toContain("rgb(0 0 0 / 0.65)");
     expect(ruleBody(".tm-cover-desc {\n    display: -webkit-box;")).toContain("rgb(0 0 0 / 0.65)");
   });
