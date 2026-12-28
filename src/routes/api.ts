@@ -20,6 +20,11 @@ import { renderMarkdown } from "../lib/markdown";
 import { parseCity, parseMood } from "../lib/post-meta";
 import { normalizePlaceholder } from "../lib/placeholder";
 import {
+  isOptimizable,
+  mediaStoredBytes,
+  parseBatchRequest,
+} from "../lib/batch3";
+import {
   decodeCursor,
   monthRange,
   newId,
@@ -49,7 +54,11 @@ import {
   getStorageStats,
   listPinnedPosts,
   listPosts,
+  getRevision,
+  listOptimizeCandidates,
   markMediaDeleting,
+  pruneRevisions,
+  revisionInsert,
   runCleanup,
   serializePost,
   setAppearance,
@@ -567,6 +576,9 @@ async function handleUpdatePost(
   const removed = existing.media.filter((m) => !keptIds.has(m.id));
   const now = Date.now();
   const statements = [
+    // Edit history (21.16): snapshot the previous version in the same
+    // batch as the edit, so history can never diverge from content.
+    revisionInsert(c.env, newId(), existing, now),
     c.env.DB.prepare(
       "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ?, pinned_at = ?, mood = ?, city = ? WHERE id = ?",
     ).bind(
@@ -604,16 +616,18 @@ async function handleUpdatePost(
           ),
         ]
       : []),
-    // Removed media hide immediately via status; R2 cleanup is async (10.7).
+    // Removed media hide immediately. They are detached (21.16), not
+    // deleted: the snapshot above references them, and they only enter
+    // cleanup once no retained revision references them any more.
     ...removed.map((m) =>
       c.env.DB.prepare(
-        "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ? AND status = 'ready'",
-      ).bind(now, m.id),
+        "UPDATE media SET detached_at = ?, updated_at = ? WHERE id = ? AND status = 'ready'",
+      ).bind(now, now, m.id),
     ),
     ...input.mediaIds.flatMap((id, index) => {
       if (resolved.existing.has(id)) {
         return [
-          c.env.DB.prepare("UPDATE media SET sort_order = ?, updated_at = ? WHERE id = ?").bind(
+          c.env.DB.prepare("UPDATE media SET sort_order = ?, detached_at = NULL, updated_at = ? WHERE id = ?").bind(
             index,
             now,
             id,
@@ -633,6 +647,9 @@ async function handleUpdatePost(
     console.error("Failed to update post", { error: String(error) });
     return fail(c, 500, "db_error", "保存失败，修改未生效，请重试。");
   }
+  await pruneRevisions(c.env, postId).catch((error) =>
+    console.error("Prune revisions failed", { error: String(error) }),
+  );
   const post = await getPost(c.env, postId, true);
   const serialized = serializePost(post!);
   return ok(c, opts.wrapPost ? { post: serialized } : serialized);
@@ -668,6 +685,9 @@ async function finalizePostDelete(c: AppContext, postId: string): Promise<void> 
     c.env.DB.prepare(
       "UPDATE posts SET delete_undo_until = NULL, delete_prev_updated_at = NULL WHERE id = ?",
     ).bind(postId),
+    // Physical delete ends edit history too (21.16); detached media
+    // is in the media list above and enters cleanup with the rest.
+    c.env.DB.prepare("DELETE FROM post_revisions WHERE post_id = ?").bind(postId),
     ...media.results.map((m) =>
       c.env.DB.prepare(
         "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ?",
@@ -777,6 +797,338 @@ api.post("/posts/:id/delete-finalize", requireAdminApi, async (c) => {
   if (!post) return fail(c, 404, "not_found", "动态不存在。");
   if (post.deleted_at) await finalizePostDelete(c, postId);
   return ok(c, { deleted: true, finalized: true, id: post.id });
+});
+
+/**
+ * Restore a previous version (21.16). Admin session only — history is
+ * never exposed through /api/v1. The current version is snapshotted
+ * first (restore is itself undoable), media from the snapshot is
+ * re-attached, media only in the current version is detached.
+ */
+api.post("/posts/:id/history/:revisionId/restore", requireAdminApi, async (c) => {
+  const postId = c.req.param("id") ?? "";
+  const revisionId = c.req.param("revisionId") ?? "";
+  const existing = await getPost(c.env, postId, true);
+  if (!existing) return fail(c, 404, "not_found", "动态不存在。");
+  const revision = await getRevision(c.env, postId, revisionId);
+  if (!revision) return fail(c, 404, "not_found", "历史版本不存在。");
+  const snap = revision.snapshot;
+  // Every snapshot image must still exist as ready media of this post.
+  const wanted = snap.media_ids;
+  const mediaRows = wanted.length
+    ? await c.env.DB.prepare(
+        `SELECT * FROM media WHERE id IN (${wanted.map(() => "?").join(",")})`,
+      )
+        .bind(...wanted)
+        .all<MediaRow>()
+    : { results: [] as MediaRow[] };
+  const byId = new Map(mediaRows.results.map((row) => [row.id, row]));
+  for (const id of wanted) {
+    const row = byId.get(id);
+    if (!row || row.post_id !== postId || row.status !== "ready") {
+      return fail(c, 409, "history_media_gone", "该版本的图片已清理，无法恢复。");
+    }
+  }
+  const now = Date.now();
+  const keptIds = new Set(wanted);
+  const removed = existing.media.filter((m) => !keptIds.has(m.id));
+  const statements = [
+    revisionInsert(c.env, newId(), existing, now),
+    c.env.DB.prepare(
+      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ?, pinned_at = ?, mood = ?, city = ? WHERE id = ?",
+    ).bind(
+      snap.title,
+      snap.content,
+      snap.created_at,
+      now,
+      snap.visibility,
+      snap.pinned_at,
+      snap.mood,
+      snap.city,
+      postId,
+    ),
+    ...(snap.visibility !== existing.visibility
+      ? [c.env.DB.prepare("UPDATE media SET updated_at = ? WHERE post_id = ?").bind(now, postId)]
+      : []),
+    ...removed.map((m) =>
+      c.env.DB.prepare(
+        "UPDATE media SET detached_at = ?, updated_at = ? WHERE id = ? AND status = 'ready'",
+      ).bind(now, now, m.id),
+    ),
+    ...wanted.map((id, index) =>
+      c.env.DB.prepare(
+        "UPDATE media SET sort_order = ?, detached_at = NULL, updated_at = ? WHERE id = ?",
+      ).bind(index, now, id),
+    ),
+  ];
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    console.error("Failed to restore revision", { error: String(error) });
+    return fail(c, 500, "db_error", "恢复失败，当前内容未改变，请重试。");
+  }
+  await pruneRevisions(c.env, postId).catch((error) =>
+    console.error("Prune revisions failed", { error: String(error) }),
+  );
+  const post = await getPost(c.env, postId, true);
+  return ok(c, { restored: true, post: serializePost(post!) });
+});
+
+/**
+ * Batch management (21.17): admin session only, no /api/v1 batch API.
+ * Per-item results; partial failures are reported, never swallowed.
+ * Batch delete uses the same soft-hide + undo window as single delete.
+ */
+api.post("/batch/posts", requireAdminApi, async (c) => {
+  const parsed = parseBatchRequest(await readJson(c));
+  if ("error" in parsed) return fail(c, 422, "invalid_input", parsed.error);
+  const { action, ids } = parsed;
+  const now = Date.now();
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  let undoUntil: number | null = null;
+  for (const id of ids) {
+    try {
+      const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+        .bind(id)
+        .first<PostRow>();
+      if (!post || post.deleted_at) {
+        results.push({ id, ok: false, error: "动态不存在或已删除" });
+        continue;
+      }
+      if (action === "private" || action === "public") {
+        const visibility = action === "private" ? "private" : "public";
+        const statements = [
+          c.env.DB.prepare("UPDATE posts SET visibility = ? WHERE id = ?").bind(visibility, id),
+        ];
+        if (visibility !== post.visibility) {
+          statements.push(
+            c.env.DB.prepare("UPDATE media SET updated_at = ? WHERE post_id = ?").bind(now, id),
+          );
+        }
+        await c.env.DB.batch(statements);
+      } else if (action === "pin") {
+        // Re-pinning keeps the original pinned_at, same as single pin.
+        await c.env.DB.prepare("UPDATE posts SET pinned_at = ? WHERE id = ?")
+          .bind(post.pinned_at ?? now, id)
+          .run();
+      } else if (action === "unpin") {
+        await c.env.DB.prepare("UPDATE posts SET pinned_at = NULL WHERE id = ?").bind(id).run();
+      } else {
+        undoUntil = deleteUndoUntil(now);
+        await c.env.DB.prepare(
+          `UPDATE posts SET deleted_at = ?, updated_at = ?,
+             delete_undo_until = ?, delete_prev_updated_at = ?
+           WHERE id = ? AND deleted_at IS NULL`,
+        )
+          .bind(now, now, undoUntil, post.updated_at, id)
+          .run();
+      }
+      results.push({ id, ok: true });
+    } catch (error) {
+      console.error("Batch item failed", { id, action, error: String(error) });
+      results.push({ id, ok: false, error: "操作失败" });
+    }
+  }
+  const succeeded = results.filter((r) => r.ok).length;
+  return ok(c, {
+    action,
+    results,
+    succeeded,
+    failed: results.length - succeeded,
+    ...(action === "delete" && succeeded > 0
+      ? { undo_until: undoUntil, undo_window_ms: DELETE_UNDO_WINDOW_MS }
+      : {}),
+  });
+});
+
+/** Undo a batch delete inside its window: restores every listed post. */
+api.post("/batch/restore", requireAdminApi, async (c) => {
+  const body = await readJson(c);
+  const ids = Array.isArray(body?.ids)
+    ? [...new Set(body.ids.filter((id): id is string => typeof id === "string" && !!id))]
+    : [];
+  if (ids.length === 0 || ids.length > 100) {
+    return fail(c, 422, "invalid_input", "请选择要恢复的动态（最多 100 条）。");
+  }
+  const now = Date.now();
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const id of ids) {
+    const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+      .bind(id)
+      .first<PostRow>();
+    if (!post) {
+      results.push({ id, ok: false, error: "动态不存在" });
+      continue;
+    }
+    if (!post.deleted_at) {
+      results.push({ id, ok: true });
+      continue;
+    }
+    if (!canUndoDelete(post.deleted_at, post.delete_undo_until ?? null, now)) {
+      results.push({ id, ok: false, error: "撤销时间已过" });
+      continue;
+    }
+    await c.env.DB.prepare(
+      `UPDATE posts SET deleted_at = NULL, delete_undo_until = NULL,
+         updated_at = ?, delete_prev_updated_at = NULL
+       WHERE id = ? AND deleted_at IS NOT NULL AND delete_undo_until >= ?`,
+    )
+      .bind(post.delete_prev_updated_at ?? post.updated_at, id, now)
+      .run();
+    results.push({ id, ok: true });
+  }
+  const succeeded = results.filter((r) => r.ok).length;
+  return ok(c, { results, succeeded, failed: results.length - succeeded });
+});
+
+/** Finalize a batch delete now (dismiss/expire of the undo toast). */
+api.post("/batch/delete-finalize", requireAdminApi, async (c) => {
+  const body = await readJson(c);
+  const ids = Array.isArray(body?.ids)
+    ? [...new Set(body.ids.filter((id): id is string => typeof id === "string" && !!id))]
+    : [];
+  for (const id of ids.slice(0, 100)) {
+    const post = await c.env.DB.prepare("SELECT id, deleted_at FROM posts WHERE id = ?")
+      .bind(id)
+      .first<{ id: string; deleted_at: number | null }>();
+    if (post?.deleted_at) await finalizePostDelete(c, id);
+  }
+  return ok(c, { finalized: true });
+});
+
+/**
+ * Legacy-image optimisation (21.3): candidate list for the data
+ * section. Admin only; conversion itself is client-driven per image
+ * (browser compression pipeline incl. WASM fallback), the server
+ * validates and switches references atomically per image.
+ */
+api.get("/admin/optimize-media", requireAdminApi, async (c) => {
+  const candidates = await listOptimizeCandidates(c.env);
+  return ok(c, {
+    candidates,
+    total: candidates.length,
+    current_bytes: candidates.reduce((sum, item) => sum + item.current_bytes, 0),
+    estimated_bytes: candidates.reduce((sum, item) => sum + item.estimated_bytes, 0),
+  });
+});
+
+api.post("/media/:id/optimize", requireAdminApi, async (c) => {
+  const id = c.req.param("id") ?? "";
+  const media = await c.env.DB.prepare("SELECT * FROM media WHERE id = ?")
+    .bind(id)
+    .first<MediaRow>();
+  if (!media || media.status !== "ready" || media.detached_at) {
+    return fail(c, 404, "not_found", "图片不存在。");
+  }
+  if (!isOptimizable(media)) {
+    return ok(c, { id, optimized: false, reason: "already_webp" });
+  }
+  const owner = await c.env.DB.prepare("SELECT deleted_at FROM posts WHERE id = ?")
+    .bind(media.post_id)
+    .first<{ deleted_at: number | null }>();
+  if (!owner || owner.deleted_at) return fail(c, 404, "not_found", "图片不存在。");
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    return fail(c, 400, "invalid_input", "上传内容不是有效的表单数据。");
+  }
+  const displayFile = form.get("display");
+  const thumbFile = form.get("thumb");
+  if (!(displayFile instanceof File) || !(thumbFile instanceof File)) {
+    return fail(c, 400, "invalid_input", "请同时提交高清图（display）与缩略图（thumb）。");
+  }
+  const [displayBytes, thumbBytes] = await Promise.all([
+    displayFile.arrayBuffer().then((b) => new Uint8Array(b)),
+    thumbFile.arrayBuffer().then((b) => new Uint8Array(b)),
+  ]);
+  const validation = validateDualImage(
+    { bytes: displayBytes, declaredMime: displayFile.type, fileName: displayFile.name },
+    { bytes: thumbBytes, declaredMime: thumbFile.type, fileName: thumbFile.name },
+    { displayMaxBytes: maxDisplayBytes(c.env), thumbMaxBytes: maxThumbBytes(c.env) },
+    {},
+    "webp",
+  );
+  if (!validation.ok) {
+    return fail(c, validation.status, validation.code, validation.message);
+  }
+  const { display, thumb } = validation.image;
+  const oldBytes = mediaStoredBytes(media);
+  const newBytes = display.size + thumb.size;
+  if (newBytes >= oldBytes) {
+    // No gain: keep the original untouched (safe rollback by design).
+    return ok(c, { id, optimized: false, reason: "no_gain", old_bytes: oldBytes, new_bytes: newBytes });
+  }
+  const now = Date.now();
+  const stamp = `${id}-${newId().slice(0, 8)}`;
+  const displayKey = dualVersionKey(new Date(now), stamp, "display", "webp");
+  const thumbKey = dualVersionKey(new Date(now), stamp, "thumb", "webp");
+  const placeholder = normalizePlaceholder(form.get("placeholder"));
+  const written: string[] = [];
+  try {
+    await c.env.MEDIA.put(displayKey, displayBytes, {
+      httpMetadata: { contentType: "image/webp" },
+    });
+    written.push(displayKey);
+    await c.env.MEDIA.put(thumbKey, thumbBytes, {
+      httpMetadata: { contentType: "image/webp" },
+    });
+    written.push(thumbKey);
+    // Compare-and-swap on the old keys: if the row changed under us,
+    // nothing is switched and the new objects are rolled back below.
+    const updated = await c.env.DB.prepare(
+      `UPDATE media SET r2_key = ?, thumb_key = ?, display_key = ?, format = 'webp',
+         mime_type = 'image/webp', file_size = ?, width = ?, height = ?,
+         thumb_width = ?, thumb_height = ?, display_size = ?, thumb_size = ?,
+         placeholder = COALESCE(?, placeholder), updated_at = ?
+       WHERE id = ? AND status = 'ready' AND detached_at IS NULL
+         AND r2_key = ? AND thumb_key IS ? AND display_key IS ?`,
+    )
+      .bind(
+        displayKey,
+        thumbKey,
+        displayKey,
+        display.size,
+        display.width,
+        display.height,
+        thumb.width,
+        thumb.height,
+        display.size,
+        thumb.size,
+        placeholder,
+        now,
+        id,
+        media.r2_key,
+        media.thumb_key,
+        media.display_key,
+      )
+      .run();
+    if (!updated.meta.changes) {
+      for (const key of written) await deleteR2OrQueue(c.env, key, "optimize rollback");
+      return fail(c, 409, "optimize_conflict", "图片刚被修改，请刷新后重试。");
+    }
+  } catch (error) {
+    for (const key of written) {
+      await deleteR2OrQueue(c.env, key, "optimize rollback").catch(() => undefined);
+    }
+    console.error("Optimize media failed", { id, error: String(error) });
+    return fail(c, 502, "storage_error", "优化失败，原图未改变，请重试。");
+  }
+  // Reference switched and validated: only now clean the old objects,
+  // each still reference-checked (shared keys survive).
+  const oldKeys = [...new Set([media.r2_key, media.thumb_key, media.display_key].filter(
+    (key): key is string => !!key && key !== displayKey && key !== thumbKey,
+  ))];
+  for (const key of oldKeys) {
+    await deleteR2OrQueue(c.env, key, "legacy image optimized", id);
+  }
+  return ok(c, {
+    id,
+    optimized: true,
+    old_bytes: oldBytes,
+    new_bytes: newBytes,
+    saved_bytes: oldBytes - newBytes,
+  });
 });
 
 // ---------------------------------------------------------------- media

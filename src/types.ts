@@ -78,6 +78,8 @@ export interface MediaRow {
   updated_at: number | null;
   /** LQIP 4x3 colour grid hex (21.1); null for legacy media. */
   placeholder?: string | null;
+  /** Removed from post but kept for edit history (21.16); null=attached. */
+  detached_at?: number | null;
 }
 
 export interface PendingUploadRow {

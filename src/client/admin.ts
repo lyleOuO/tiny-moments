@@ -492,3 +492,323 @@ if (locatedRow) {
   // Same lightweight 2.6s fade + class removal as the public feed.
   scheduleLocatedClear(locatedRow);
 }
+
+// ---- Batch management (21.17) ----
+{
+  const toggle = $<HTMLButtonElement>("batch-toggle");
+  const tools = $("batch-tools");
+  const selectAll = $<HTMLInputElement>("batch-select-all");
+  const countLabel = $("batch-count");
+  const status = $("batch-status");
+  const checkboxes = () =>
+    Array.from(
+      document.querySelectorAll<HTMLInputElement>("[data-batch-select]"),
+    );
+  const selectedIds = () =>
+    checkboxes()
+      .filter((box) => box.checked)
+      .map((box) => box.getAttribute("data-batch-select") ?? "")
+      .filter(Boolean);
+  const refreshCount = () => {
+    const n = selectedIds().length;
+    if (countLabel) countLabel.textContent = `已选 ${n} 条`;
+    if (selectAll) {
+      const all = checkboxes();
+      selectAll.checked = all.length > 0 && n === all.length;
+      selectAll.indeterminate = n > 0 && n < all.length;
+    }
+  };
+  let batchMode = false;
+  toggle?.addEventListener("click", () => {
+    batchMode = !batchMode;
+    toggle.setAttribute("aria-pressed", batchMode ? "true" : "false");
+    toggle.textContent = batchMode ? "退出批量管理" : "批量管理";
+    if (tools) tools.hidden = !batchMode;
+    document
+      .querySelectorAll<HTMLElement>(".tm-batch-check")
+      .forEach((label) => (label.hidden = !batchMode));
+    if (!batchMode) {
+      checkboxes().forEach((box) => (box.checked = false));
+      if (status) status.textContent = "";
+    }
+    refreshCount();
+  });
+  selectAll?.addEventListener("change", () => {
+    checkboxes().forEach((box) => (box.checked = selectAll.checked));
+    refreshCount();
+  });
+  checkboxes().forEach((box) => box.addEventListener("change", refreshCount));
+
+  interface BatchResult {
+    succeeded: number;
+    failed: number;
+    undo_until?: number;
+    undo_window_ms?: number;
+    results: { id: string; ok: boolean; error?: string }[];
+  }
+  const ACTION_LABELS: Record<string, string> = {
+    private: "设为仅自己可见",
+    public: "恢复公开",
+    pin: "置顶",
+    unpin: "取消置顶",
+    delete: "删除",
+  };
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-batch-action]")
+    .forEach((button) => {
+      button.addEventListener("click", async () => {
+        const action = button.getAttribute("data-batch-action") ?? "";
+        const ids = selectedIds();
+        if (ids.length === 0) {
+          if (status) status.textContent = "请先勾选动态。";
+          return;
+        }
+        if (
+          action === "delete" &&
+          !window.confirm(
+            `确定删除选中的 ${ids.length} 条动态吗？将立即隐藏，约 8 秒内可整批撤销。`,
+          )
+        ) {
+          return;
+        }
+        button.disabled = true;
+        if (status) status.textContent = `${ACTION_LABELS[action] ?? "处理"}中…`;
+        try {
+          const result = await api<BatchResult>("/api/batch/posts", {
+            method: "POST",
+            body: JSON.stringify({ action, ids }),
+          });
+          const failedNote =
+            result.failed > 0
+              ? `，${result.failed} 条失败（${result.results
+                  .filter((r) => !r.ok)
+                  .map((r) => r.error ?? "失败")
+                  .join("；")}）`
+              : "";
+          if (action === "delete" && result.succeeded > 0) {
+            const doneIds = result.results.filter((r) => r.ok).map((r) => r.id);
+            doneIds.forEach((id) => {
+              document
+                .querySelector(`[data-batch-select="${CSS.escape(id)}"]`)
+                ?.closest("li")
+                ?.remove();
+            });
+            refreshCount();
+            showBatchUndoToast(doneIds, result.undo_until ?? Date.now() + 8000);
+            if (status)
+              status.textContent = `已删除 ${result.succeeded} 条${failedNote}。`;
+          } else {
+            if (status)
+              status.textContent = `已${ACTION_LABELS[action] ?? "处理"} ${result.succeeded} 条${failedNote}，刷新中…`;
+            window.setTimeout(() => window.location.reload(), 600);
+          }
+        } catch (err) {
+          if (status)
+            status.textContent =
+              err instanceof Error ? err.message : "批量操作失败，请重试。";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+
+  function showBatchUndoToast(ids: string[], undoUntil: number): void {
+    let host = document.getElementById("tm-delete-toasts");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "tm-delete-toasts";
+      host.className = "tm-delete-toasts";
+      document.body.appendChild(host);
+    }
+    const toast = document.createElement("div");
+    toast.className = "tm-delete-toast";
+    toast.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.className = "tm-delete-toast-text";
+    const undoButton = document.createElement("button");
+    undoButton.type = "button";
+    undoButton.className = "tm-delete-toast-undo";
+    undoButton.textContent = "撤销";
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "tm-delete-toast-close";
+    closeButton.textContent = "关闭";
+    closeButton.setAttribute("aria-label", "关闭撤销提示，删除生效");
+    toast.appendChild(text); toast.appendChild(undoButton); toast.appendChild(closeButton);
+    host.appendChild(toast);
+    let settled = false;
+    const tick = () => {
+      const remain = Math.max(0, Math.ceil((undoUntil - Date.now()) / 1000));
+      text.textContent = `已删除 ${ids.length} 条，${remain} 秒内可整批撤销`;
+    };
+    tick();
+    const timer = window.setInterval(tick, 250);
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(timer);
+      window.clearTimeout(expiry);
+      toast.remove();
+    };
+    const finalize = () => {
+      if (settled) return;
+      finish();
+      void api("/api/batch/delete-finalize", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      }).catch(() => undefined);
+    };
+    const expiry = window.setTimeout(finalize, Math.max(0, undoUntil - Date.now()));
+    undoButton.addEventListener("click", () => {
+      if (settled) return;
+      undoButton.disabled = true;
+      undoButton.textContent = "恢复中…";
+      void api<BatchResult>("/api/batch/restore", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      })
+        .then((result) => {
+          finish();
+          if (status)
+            status.textContent = `已恢复 ${result.succeeded} 条${result.failed ? `，${result.failed} 条未能恢复` : ""}，刷新中…`;
+          window.setTimeout(() => window.location.reload(), 600);
+        })
+        .catch((err) => {
+          text.textContent =
+            err instanceof Error ? err.message : "撤销失败，动态已删除。";
+          undoButton.remove();
+          window.setTimeout(finish, 2500);
+        });
+    });
+    closeButton.addEventListener("click", finalize);
+  }
+}
+
+// ---- Edit history restore (21.16) ----
+document
+  .querySelectorAll<HTMLButtonElement>("[data-restore-revision]")
+  .forEach((button) => {
+    button.addEventListener("click", async () => {
+      const postId = button.getAttribute("data-post-id") ?? "";
+      const revisionId = button.getAttribute("data-restore-revision") ?? "";
+      if (
+        !window.confirm(
+          "恢复到这一版吗？当前内容会先进入历史，之后仍可恢复回来。",
+        )
+      ) {
+        return;
+      }
+      const status = $("history-status");
+      button.disabled = true;
+      try {
+        await api(
+          `/api/posts/${encodeURIComponent(postId)}/history/${encodeURIComponent(revisionId)}/restore`,
+          { method: "POST", body: "{}" },
+        );
+        if (status) status.textContent = "已恢复，正在打开动态…";
+        window.location.href = `/post/${encodeURIComponent(postId)}`;
+      } catch (err) {
+        if (status)
+          status.textContent =
+            err instanceof Error ? err.message : "恢复失败，请重试。";
+        button.disabled = false;
+      }
+    });
+  });
+
+// ---- Legacy image optimisation (21.3) ----
+{
+  const startButton = $<HTMLButtonElement>("optimize-start");
+  const stopButton = $<HTMLButtonElement>("optimize-stop");
+  const status = $("optimize-status");
+  let stopped = false;
+  stopButton?.addEventListener("click", () => {
+    stopped = true;
+    if (status) status.textContent = "正在中断，当前这张处理完即停…";
+  });
+  startButton?.addEventListener("click", async () => {
+    stopped = false;
+    startButton.disabled = true;
+    if (stopButton) stopButton.hidden = false;
+    const { compressImage } = await import("./image-compress");
+    try {
+      const plan = await api<{
+        candidates: { id: string; current_bytes: number }[];
+        total: number;
+      }>("/api/admin/optimize-media");
+      if (plan.total === 0) {
+        if (status) status.textContent = "没有待优化图片。";
+        return;
+      }
+      if (
+        !window.confirm(
+          `将逐张把 ${plan.total} 张存量图片转为 WebP 双版本，可随时中断。开始吗？`,
+        )
+      ) {
+        return;
+      }
+      let done = 0;
+      let optimized = 0;
+      let skipped = 0;
+      let failed = 0;
+      let saved = 0;
+      for (const candidate of plan.candidates) {
+        if (stopped) break;
+        if (status)
+          status.textContent = `优化中 ${done + 1}/${plan.total}（已省 ${formatBytes(saved)}）…`;
+        try {
+          const res = await fetch(`/media/${encodeURIComponent(candidate.id)}/display`);
+          if (!res.ok) throw new Error("原图读取失败");
+          const blob = await res.blob();
+          const ext = blob.type.includes("png")
+            ? "png"
+            : blob.type.includes("webp")
+              ? "webp"
+              : "jpg";
+          const file = new File([blob], `legacy.${ext}`, {
+            type: blob.type || "image/jpeg",
+          });
+          const compressed = await compressImage(file, undefined, {
+            allowLargeOriginal: true,
+          });
+          const form = new FormData();
+          form.append("display", compressed.display, "display.webp");
+          form.append("thumb", compressed.thumb, "thumb.webp");
+          if (compressed.placeholder) form.append("placeholder", compressed.placeholder);
+          const result = await api<{
+            optimized: boolean;
+            saved_bytes?: number;
+          }>(`/api/media/${encodeURIComponent(candidate.id)}/optimize`, {
+            method: "POST",
+            body: form,
+          });
+          if (result.optimized) {
+            optimized++;
+            saved += result.saved_bytes ?? 0;
+          } else {
+            skipped++;
+          }
+        } catch {
+          failed++;
+        }
+        done++;
+      }
+      if (status) {
+        status.textContent =
+          `${stopped ? "已中断。" : "优化完成。"}处理 ${done}/${plan.total} 张：` +
+          `成功 ${optimized}、未变小跳过 ${skipped}、失败 ${failed}，共省 ${formatBytes(saved)}。` +
+          (failed > 0 ? "失败图片原图完好，可再次点击重试。" : "");
+      }
+      if (optimized > 0 && !stopped) {
+        window.setTimeout(() => window.location.reload(), 2500);
+      }
+    } catch (err) {
+      if (status)
+        status.textContent =
+          err instanceof Error ? err.message : "优化失败，请重试。";
+    } finally {
+      startButton.disabled = false;
+      if (stopButton) stopButton.hidden = true;
+    }
+  });
+}

@@ -32,7 +32,12 @@ function makeEnv() {
       thumb_key TEXT, display_key TEXT, format TEXT, width INTEGER,
       height INTEGER, thumb_width INTEGER, thumb_height INTEGER,
       display_size INTEGER, thumb_size INTEGER, status TEXT,
-      upload_idempotency_key TEXT, upload_fingerprint TEXT, updated_at INTEGER
+      upload_idempotency_key TEXT, upload_fingerprint TEXT, updated_at INTEGER,
+      placeholder TEXT, detached_at INTEGER
+    );
+    CREATE TABLE post_revisions (
+      id TEXT PRIMARY KEY, post_id TEXT NOT NULL,
+      snapshot TEXT NOT NULL, created_at INTEGER NOT NULL
     );
   `);
   const post = db.prepare(

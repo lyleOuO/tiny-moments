@@ -11,6 +11,15 @@ import {
   exportFilename,
 } from "../lib/export-data";
 import { resolveVersions } from "../lib/images";
+import { renderMarkdown } from "../lib/markdown";
+import {
+  crc32Update,
+  zipCentralDirectory,
+  zipDataDescriptor,
+  zipLocalHeader,
+  zipPatchCentralOffset,
+  type ZipEntryMeta,
+} from "../lib/batch3";
 import {
   dayKey,
   decodeCursor,
@@ -29,11 +38,15 @@ import { isAdmin } from "../middleware/auth";
 import { authenticateToken } from "./api";
 import {
   getPost,
+  getRevision,
   getSettings,
+  getYearReview,
   getSiteStats,
   getStorageStats,
   listAllPostsForExport,
   listArchiveMonths,
+  listOptimizeCandidates,
+  listRevisions,
   listOnThisDay,
   listPhotos,
   listPinnedPosts,
@@ -174,6 +187,9 @@ pages.get("/", async (c) => {
             aria-current={month ? undefined : "page"}
           >
             全部
+          </a>
+          <a class="tm-archive-chip tm-archive-year" href="/year">
+            年度回顾
           </a>
           {archiveMonths.map((entry) => (
             <a
@@ -513,7 +529,10 @@ async function serveMedia(c: Context<{ Bindings: Env }>, variant: "thumb" | "dis
     .bind(media.post_id)
     .first<{ visibility: string; deleted_at: number | null }>();
   if (!owner || owner.deleted_at) return c.text("Not found", 404);
-  const isPrivate = owner.visibility === "private";
+  // Detached media (21.16, kept only for edit history): admin-only,
+  // same 404 as nonexistent for everyone else.
+  if (media.detached_at && !(await isAdmin(c))) return c.text("Not found", 404);
+  const isPrivate = owner.visibility === "private" || !!media.detached_at;
   if (isPrivate && !(await isAdmin(c))) {
     const auth = await authenticateToken(c, "read");
     if (!auth.ok) return c.text("Not found", 404);
@@ -639,6 +658,24 @@ pages.get("/admin", async (c) => {
                 <a class="btn btn-ghost min-h-11" href="/admin">清除</a>
               ) : null}
             </form>
+            <div class="tm-batch-bar" id="batch-bar">
+              <button type="button" class="btn btn-ghost btn-sm min-h-11" id="batch-toggle" aria-pressed="false">
+                批量管理
+              </button>
+              <span class="tm-batch-tools" id="batch-tools" hidden>
+                <label class="tm-batch-check-all">
+                  <input type="checkbox" class="checkbox" id="batch-select-all" />
+                  全选本页
+                </label>
+                <span id="batch-count" aria-live="polite">已选 0 条</span>
+                <button type="button" class="btn btn-ghost btn-sm min-h-11" data-batch-action="private">设为仅自己可见</button>
+                <button type="button" class="btn btn-ghost btn-sm min-h-11" data-batch-action="public">恢复公开</button>
+                <button type="button" class="btn btn-ghost btn-sm min-h-11" data-batch-action="pin">置顶</button>
+                <button type="button" class="btn btn-ghost btn-sm min-h-11" data-batch-action="unpin">取消置顶</button>
+                <button type="button" class="btn btn-ghost btn-sm min-h-11 text-error" data-batch-action="delete">删除</button>
+              </span>
+              <span class="text-sm" id="batch-status" role="status" aria-live="polite"></span>
+            </div>
             {keyword ? (
               <p class="text-sm opacity-60" aria-live="polite">
                 「{keyword}」共找到 {posts.length} 条{searchNext ? "（还有更多）" : ""}
@@ -658,6 +695,14 @@ pages.get("/admin", async (c) => {
                       id={`admin-post-${p.id}`}
                       class={`tm-admin-post-row flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2${p.id === locateId ? " is-located" : ""}`}
                     >
+                      <label class="tm-batch-check" hidden>
+                        <input
+                          type="checkbox"
+                          class="checkbox"
+                          data-batch-select={p.id}
+                          aria-label={`选择动态：${label}`}
+                        />
+                      </label>
                       <div class="flex min-w-0 flex-col">
                         <a href={`/post/${p.id}`} class="truncate font-medium">
                           {label}
@@ -679,6 +724,9 @@ pages.get("/admin", async (c) => {
                         </a>
                         <a class="btn btn-ghost btn-sm min-h-11" href={`/admin/posts/${p.id}/edit`}>
                           编辑
+                        </a>
+                        <a class="btn btn-ghost btn-sm min-h-11" href={`/admin/posts/${p.id}/history`}>
+                          历史
                         </a>
                         <button
                           type="button"
@@ -917,6 +965,9 @@ pages.get("/admin/data", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const stats = await getStorageStats(c.env);
+  const optimizeCandidates = await listOptimizeCandidates(c.env);
+  const optimizeCurrent = optimizeCandidates.reduce((sum, i) => sum + i.current_bytes, 0);
+  const optimizeEstimated = optimizeCandidates.reduce((sum, i) => sum + i.estimated_bytes, 0);
   const tokenRows = await c.env.DB.prepare(
     "SELECT id, name, scopes, created_at, last_used_at, revoked_at FROM api_tokens ORDER BY created_at DESC",
   ).all<{
@@ -1030,11 +1081,39 @@ pages.get("/admin/data", async (c) => {
           </div>
         </section>
 
+        <section class="card mt-4 border border-base-300 bg-base-100" aria-label="图片优化">
+          <div class="card-body">
+            <h2 class="card-title text-lg">图片优化</h2>
+            {optimizeCandidates.length === 0 ? (
+              <p class="text-sm opacity-60">没有待优化的存量图片，已经是最优（全部为 WebP 双版本）。</p>
+            ) : (
+              <>
+                <p class="text-sm opacity-60">
+                  有 {optimizeCandidates.length} 张存量图片（早期单版本或 JPEG）可转为 WebP 双版本，
+                  当前占用 {fmtBytes(optimizeCurrent)}，预计可省约 {fmtBytes(Math.max(0, optimizeCurrent - optimizeEstimated))}。
+                  在本机浏览器逐张压缩转换，可随时中断，已完成的保留；转换失败或没变小的图片保持原样。
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" class="btn btn-primary min-h-11" id="optimize-start">
+                    开始优化
+                  </button>
+                  <button type="button" class="btn btn-ghost min-h-11" id="optimize-stop" hidden>
+                    中断
+                  </button>
+                  <span class="text-sm" id="optimize-status" role="status" aria-live="polite"></span>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
         <section class="card mt-4 border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">数据导出</h2>
             <p class="text-sm opacity-60">
-              导出全部未删除动态与站点设置，用于备份或迁移。图片本体不打包，导出文件里是线上图片链接（JSON 另含 R2 key 与尺寸信息）；不包含密码与任何密钥。
+              导出全部未删除动态与站点设置，用于备份或迁移。JSON / Markdown 只含线上图片链接；
+              完整备份包（zip）含数据文件与图片文件本身（高清图 display 版，含封面/头像与仅自己可见动态），可离线保存。
+              均不包含密码、Session 与任何密钥。
             </p>
             <div class="flex flex-wrap gap-2">
               <a class="btn btn-outline min-h-11" href="/admin/export.json" download>
@@ -1042,6 +1121,9 @@ pages.get("/admin/data", async (c) => {
               </a>
               <a class="btn btn-outline min-h-11" href="/admin/export.md" download>
                 导出 Markdown
+              </a>
+              <a class="btn btn-primary min-h-11" href="/admin/export.zip" download>
+                导出完整备份包
               </a>
             </div>
           </div>
@@ -1083,6 +1165,387 @@ async function serveExport(c: Context<{ Bindings: Env }>, ext: "json" | "md") {
 
 pages.get("/admin/export.json", (c) => serveExport(c, "json"));
 pages.get("/admin/export.md", (c) => serveExport(c, "md"));
+
+/**
+ * Year in review (21.15): read-only yearly summary. Visitors aggregate
+ * public posts only; the admin's view includes private posts and the
+ * page states that口径 explicitly. Featured photos jump to the
+ * original post (same destination as the photo-wall caption).
+ */
+pages.get("/year", async (c) => {
+  const settings = await getSettings(c.env);
+  const admin = await isAdmin(c);
+  const yearParam = Number(c.req.query("y"));
+  const requested =
+    Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2100
+      ? yearParam
+      : null;
+  const { years, review, featured } = await getYearReview(
+    c.env,
+    admin,
+    settings.site_timezone,
+    requested,
+  );
+  const maxMonth = review ? Math.max(1, ...review.months) : 1;
+  return c.html(
+    <Layout
+      settings={settings}
+      kind="public"
+      meta={{
+        title: review
+          ? `${review.year} 年度回顾 · ${settings.site_name}`
+          : `年度回顾 · ${settings.site_name}`,
+        description: `${settings.site_name} 的年度回顾`,
+        noindex: admin,
+      }}
+    >
+      <nav aria-label="返回">
+        <a href="/" class="tm-back-link">← 返回首页</a>
+      </nav>
+      <div class="tm-photos-head">
+        <h1 class="tm-photos-title">年度回顾</h1>
+        {review ? <span class="tm-photos-count">{review.year} 年</span> : null}
+      </div>
+      {years.length > 0 ? (
+        <nav class="tm-archive" aria-label="选择年份">
+          {years.map((year) => (
+            <a
+              class={`tm-archive-chip${review?.year === year ? " is-active" : ""}`}
+              href={`/year?y=${year}`}
+              aria-current={review?.year === year ? "page" : undefined}
+            >
+              {year}年
+            </a>
+          ))}
+        </nav>
+      ) : null}
+      {!review ? (
+        <section class="tm-empty">
+          <p class="tm-empty-title">还没有可回顾的动态。</p>
+          <p><a class="tm-archive-back" href="/">← 返回首页</a></p>
+        </section>
+      ) : (
+        <>
+          <p class="tm-year-scope">
+            {admin
+              ? "管理员视图：统计含仅自己可见动态（首页信息区只统计公开，两处口径不同）。"
+              : "统计只含公开动态。"}
+          </p>
+          <dl class="tm-year-stats">
+            <div><dt>动态</dt><dd>{review.postCount} 条</dd></div>
+            <div><dt>图片</dt><dd>{review.imageCount} 张</dd></div>
+            <div>
+              <dt>最勤月份</dt>
+              <dd>
+                {review.busiestMonth
+                  ? `${review.busiestMonth} 月 · ${review.busiestCount} 条`
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+          <section aria-label="月份分布" class="tm-year-months">
+            {review.months.map((count, index) => (
+              <div class="tm-year-month">
+                <span class="tm-year-month-label">{index + 1}月</span>
+                <span class="tm-year-month-bar" aria-hidden="true">
+                  <span style={`width:${Math.round((count / maxMonth) * 100)}%`}></span>
+                </span>
+                <span class="tm-year-month-count">{count}</span>
+              </div>
+            ))}
+          </section>
+          {featured.length > 0 ? (
+            <section aria-label="精选照片">
+              <h2 class="tm-year-featured-title">精选照片</h2>
+              <div class="tm-year-grid">
+                {featured.map((item) => {
+                  const urls = mediaUrls(item.media);
+                  return (
+                    <a
+                      class="tm-year-photo"
+                      href={`/post/${item.postId}`}
+                      aria-label={`查看原动态（${formatDateTime(item.postCreatedAt)}）`}
+                    >
+                      <img
+                        src={urls.thumbUrl}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      {item.visibility === "private" ? (
+                        <span class="tm-year-lock" aria-label="仅自己可见">🔒</span>
+                      ) : null}
+                    </a>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+        </>
+      )}
+    </Layout>,
+  );
+});
+
+/**
+ * Edit history (21.16): admin-only list + read-only preview + restore.
+ * Visitors have no route here; unauthenticated redirects to login.
+ */
+pages.get("/admin/posts/:id/history", async (c) => {
+  if (!(await isAdmin(c))) return c.redirect("/login");
+  const settings = await getSettings(c.env);
+  const postId = c.req.param("id");
+  const post = await getPost(c.env, postId, true);
+  if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
+  const revisions = await listRevisions(c.env, postId);
+  const viewId = c.req.query("v") ?? null;
+  const viewing = viewId ? await getRevision(c.env, postId, viewId) : null;
+  const viewingMedia = viewing
+    ? (
+        await Promise.all(
+          viewing.snapshot.media_ids.map((id) =>
+            c.env.DB.prepare("SELECT * FROM media WHERE id = ? AND status = 'ready'")
+              .bind(id)
+              .first<MediaRow>(),
+          ),
+        )
+      ).filter((row): row is MediaRow => !!row)
+    : [];
+  return c.html(
+    <Layout
+      settings={settings}
+      kind="admin"
+      meta={{ title: `编辑历史 · ${settings.site_name}`, description: "管理后台 · 编辑历史" }}
+    >
+      <AdminShell
+        heading="编辑历史"
+        section="posts"
+        actions={(
+          <a class="btn btn-ghost" href={`/admin/posts/${postId}/edit`}>
+            返回编辑
+          </a>
+        )}
+      >
+        <section class="card border border-base-300 bg-base-100">
+          <div class="card-body">
+            <h2 class="card-title text-lg">
+              {excerptFromMarkdown(post.content, 40) || "（图片动态）"}
+            </h2>
+            <p class="text-sm opacity-60">
+              每次编辑保存都会留存上一版（最多保留 20 版）。恢复某一版前，当前版也会进入历史，可再恢复回来。
+            </p>
+            {revisions.length === 0 ? (
+              <p class="opacity-60">还没有历史版本，编辑保存后这里会出现上一版。</p>
+            ) : (
+              <ul class="divide-y divide-base-300">
+                {revisions.map((revision) => (
+                  <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                    <div class="flex min-w-0 flex-col">
+                      <span class="truncate font-medium">
+                        {excerptFromMarkdown(revision.snapshot.content, 60) || "（图片动态）"}
+                      </span>
+                      <span class="text-sm opacity-60">
+                        保存于 {formatDateTime(revision.created_at)}
+                        {revision.snapshot.media_ids.length
+                          ? ` · ${revision.snapshot.media_ids.length} 张图片`
+                          : ""}
+                        {revision.snapshot.visibility === "private" ? " · 仅自己可见" : ""}
+                        {revision.snapshot.pinned_at ? " · 置顶" : ""}
+                        {revision.snapshot.city ? ` · 📍 ${revision.snapshot.city}` : ""}
+                      </span>
+                    </div>
+                    <div class="flex gap-1">
+                      <a
+                        class="btn btn-ghost btn-sm min-h-11"
+                        href={`/admin/posts/${postId}/history?v=${revision.id}`}
+                      >
+                        查看
+                      </a>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm min-h-11"
+                        data-restore-revision={revision.id}
+                        data-post-id={postId}
+                      >
+                        恢复此版
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p class="text-sm" id="history-status" role="status" aria-live="polite"></p>
+            {viewing ? (
+              <article class="tm-history-preview" aria-label="历史版本预览">
+                <h3 class="font-semibold">
+                  版本预览（{formatDateTime(viewing.created_at)} 保存的上一版）
+                </h3>
+                <p class="text-sm opacity-60">
+                  动态日期 {formatDateTime(viewing.snapshot.created_at)}
+                  {viewing.snapshot.visibility === "private" ? " · 仅自己可见" : " · 公开"}
+                  {viewing.snapshot.pinned_at ? " · 置顶" : ""}
+                </p>
+                <div
+                  class="tm-markdown"
+                  dangerouslySetInnerHTML={{
+                    __html: renderMarkdown(viewing.snapshot.content),
+                  }}
+                />
+                {viewingMedia.length > 0 ? (
+                  <div class="tm-year-grid">
+                    {viewingMedia.map((media) => (
+                      <span class="tm-year-photo">
+                        <img src={mediaUrls(media).thumbUrl} alt="" loading="lazy" decoding="async" />
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            ) : null}
+          </div>
+        </section>
+      </AdminShell>
+    </Layout>,
+  );
+});
+
+/**
+ * Full backup package (21.10): streaming store-only zip with data.json
+ * (same口径 as the JSON export, plus package-relative image paths)
+ * and the display image files themselves, cover/avatar included.
+ * Admin session only; never contains passwords, sessions or tokens.
+ * Bodies stream from R2 chunk by chunk — nothing is fully buffered.
+ */
+const BACKUP_MAX_BYTES = 500 * 1024 * 1024;
+
+pages.get("/admin/export.zip", async (c) => {
+  if (!(await isAdmin(c))) return c.redirect("/login");
+  const settings = await getSettings(c.env);
+  const posts = await listAllPostsForExport(c.env);
+  const origin = new URL(c.req.url).origin;
+  const exportedAt = Date.now();
+
+  interface BackupFile {
+    name: string;
+    key: string;
+    size: number;
+  }
+  const files: BackupFile[] = [];
+  const extOf = (format: string | null) => (format === "jpeg" ? "jpg" : format === "png" ? "png" : "webp");
+  for (const post of posts) {
+    post.media.forEach((media, index) => {
+      const resolved = resolveVersions(media);
+      files.push({
+        name: `images/${post.id}/${String(index + 1).padStart(2, "0")}-${media.id}.${extOf(resolved.format)}`,
+        key: resolved.displayKey,
+        size: resolved.displaySize,
+      });
+    });
+  }
+  if (settings.cover) {
+    files.push({ name: "site/cover.webp", key: settings.cover.key, size: settings.cover.size });
+  }
+  if (settings.avatar) {
+    files.push({ name: "site/avatar.webp", key: settings.avatar.key, size: settings.avatar.size });
+  }
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  if (totalBytes > BACKUP_MAX_BYTES) {
+    return c.text(
+      `备份包图片总计约 ${Math.round(totalBytes / 1024 / 1024)} MB，超过单包上限 500 MB，请先导出 JSON 并单独备份 R2。`,
+      413,
+    );
+  }
+
+  const data = buildExportJson(settings, posts, origin, exportedAt) as {
+    site: { cover: Record<string, unknown> | null; avatar: Record<string, unknown> | null };
+    posts: { images: Record<string, unknown>[] }[];
+  };
+  let fileIndex = 0;
+  for (const post of data.posts) {
+    for (const image of post.images) {
+      image.package_path = files[fileIndex++]?.name ?? null;
+    }
+  }
+  if (data.site.cover) data.site.cover.package_path = "site/cover.webp";
+  if (data.site.avatar) data.site.avatar.package_path = "site/avatar.webp";
+  const dataJson = new TextEncoder().encode(JSON.stringify(data, null, 2));
+  const readme = new TextEncoder().encode(
+    [
+      "Tiny Moments 完整备份包",
+      "",
+      "- data.json：站点设置与全部未删除动态（含仅自己可见，已标注 visibility），",
+      "  每张图片的 package_path 指向包内文件（高清图 display 版）。",
+      "- images/：动态图片文件；site/：封面与头像（如有）。",
+      "- 本包不包含管理员密码、Session、API Token 或任何密钥。",
+      "",
+    ].join("\n"),
+  );
+
+  const env = c.env;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const entries: ZipEntryMeta[] = [];
+      let offset = 0;
+      const write = (chunk: Uint8Array) => {
+        controller.enqueue(chunk);
+        offset += chunk.length;
+      };
+      const writeEntry = async (
+        name: string,
+        body: AsyncIterable<Uint8Array> | Uint8Array,
+      ) => {
+        const entryOffset = offset;
+        write(zipLocalHeader(name, exportedAt));
+        let crc = 0;
+        let size = 0;
+        const chunks: AsyncIterable<Uint8Array> =
+          body instanceof Uint8Array
+            ? (async function* () { yield body; })()
+            : body;
+        for await (const chunk of chunks) {
+          crc = crc32Update(crc, chunk);
+          size += chunk.length;
+          write(chunk);
+        }
+        write(zipDataDescriptor(crc, size));
+        entries.push({ name, crc, size, offset: entryOffset });
+      };
+      try {
+        await writeEntry("data.json", dataJson);
+        await writeEntry("README.txt", readme);
+        for (const file of files) {
+          const object = await env.MEDIA.get(file.key);
+          if (!object) continue; // missing object: data.json still lists it
+          const reader = object.body.getReader();
+          await writeEntry(
+            file.name,
+            (async function* () {
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value) yield value;
+              }
+            })(),
+          );
+        }
+        write(zipPatchCentralOffset(zipCentralDirectory(entries, exportedAt), offset));
+        controller.close();
+      } catch (error) {
+        console.error("Backup zip stream failed", { error: String(error) });
+        controller.error(error);
+      }
+    },
+  });
+  const filename = `tiny-moments-backup-${dayKey(exportedAt, settings.site_timezone).replace(/-/g, "")}.zip`;
+  return new Response(stream, {
+    headers: {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="${filename}"`,
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex, nofollow",
+    },
+  });
+});
 
 interface EditorInitial {
   mode: "new" | "edit";

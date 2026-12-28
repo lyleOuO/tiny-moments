@@ -42,7 +42,7 @@ function makeEnv() {
       thumb_key TEXT, display_key TEXT, format TEXT, width INTEGER,
       height INTEGER, thumb_width INTEGER, thumb_height INTEGER,
       display_size INTEGER, thumb_size INTEGER, status TEXT,
-      placeholder TEXT
+      placeholder TEXT, detached_at INTEGER
     );
   `);
   const insert = db.prepare(

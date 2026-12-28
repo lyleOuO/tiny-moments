@@ -688,8 +688,17 @@ export type CompressStage = "display" | "thumb";
 export async function compressImage(
   file: File,
   onStage?: (stage: CompressStage, size: number) => void,
+  opts: { allowLargeOriginal?: boolean } = {},
 ): Promise<CompressedImage> {
-  const rejected = describeOriginalRejected(file);
+  // Legacy optimisation (21.3) re-compresses already-stored originals,
+  // which may predate the 10 MB upload cap; pixel/side caps still apply
+  // at decode time.
+  const rejected =
+    opts.allowLargeOriginal && file.size > MAX_ORIGINAL_BYTES
+      ? describeOriginalRejected(
+          new File([new Uint8Array(1)], file.name, { type: file.type }),
+        )
+      : describeOriginalRejected(file);
   if (rejected) throw new ImageCompressError(rejected);
 
   const warnings: string[] = [];
