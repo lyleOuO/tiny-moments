@@ -103,17 +103,6 @@ export function jsonForHtml(value: unknown): string {
 
 // ---------------------------------------------------------- v1.3 additions
 
-export function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
-    // Strip characters that are illegal in XML 1.0.
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-}
-
 /** Constant-time equality for equal-length hex digests (no early return). */
 export function timingSafeHexEqual(a: string, b: string): boolean {
   let diff = a.length ^ b.length;

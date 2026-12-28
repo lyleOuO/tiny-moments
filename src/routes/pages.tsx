@@ -4,7 +4,6 @@ import { CoverProfile } from "../components/cover-profile";
 import { Layout, NotFoundPage } from "../components/layout";
 import { PostCard } from "../components/post-card";
 import { resolveVersions } from "../lib/images";
-import { buildRssFeed } from "../lib/rss";
 import {
   excerptFromMarkdown,
   formatDateTime,
@@ -131,32 +130,6 @@ pages.get("/post/:id", async (c) => {
       <PostCard post={post} detail />
     </Layout>,
   );
-});
-
-/** RSS 2.0: latest 20 visible posts (PRD v1.3 section 11). */
-pages.get("/feed.xml", async (c) => {
-  const settings = await getSettings(c.env);
-  const { posts } = await listPosts(c.env, null, 20);
-  const origin = new URL(c.req.url).origin;
-  const xml = buildRssFeed({
-    siteName: settings.site_name,
-    siteDescription: settings.site_description,
-    origin,
-    items: posts.map((post) => ({
-      id: post.id,
-      title: post.title,
-      content: post.content,
-      created_at: post.created_at,
-      thumbUrl: post.media[0] ? mediaUrls(post.media[0]).thumbUrl : null,
-    })),
-  });
-  return new Response(xml, {
-    headers: {
-      "content-type": "application/rss+xml; charset=utf-8",
-      "cache-control": "public, max-age=300",
-      "x-content-type-options": "nosniff",
-    },
-  });
 });
 
 /** Cover/avatar objects, proxied from R2 site/ namespace. */

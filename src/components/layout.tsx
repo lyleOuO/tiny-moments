@@ -54,14 +54,6 @@ export function Layout(props: {
         <meta property="og:type" content={meta.ogType ?? "website"} />
         {meta.canonical ? <meta property="og:url" content={meta.canonical} /> : null}
         {meta.ogImage ? <meta property="og:image" content={meta.ogImage} /> : null}
-        {kind === "public" ? (
-          <link
-            rel="alternate"
-            type="application/rss+xml"
-            title={`${settings.site_name} · RSS`}
-            href="/feed.xml"
-          />
-        ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
@@ -79,7 +71,6 @@ export function Layout(props: {
         <main class={`${shell} tm-main`}>{props.children}</main>
         <footer class={`${shell} tm-footer`}>
           <span>{settings.site_name} · 记录日常的小瞬间</span>
-          <a href="/feed.xml">RSS 订阅</a>
         </footer>
         {kind === "public" ? (
           <>

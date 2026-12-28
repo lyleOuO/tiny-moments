@@ -3,7 +3,7 @@ import type { SiteSettings } from "../types";
 /**
  * Home identity block (PRD v1.3 section 4.2): WeChat-style cover with the
  * avatar / site name / one-line description overlaid bottom-left, then a
- * Weibo-style info row (post count, image count, latest update, RSS).
+ * Weibo-style info row (post count, image count, latest update).
  * Deliberately no social chrome: no follow button, follower counts,
  * badges, like / comment / share entries, or visitor counts.
  *
@@ -96,9 +96,6 @@ export function CoverProfile(props: {
             "—"
           )}
         </span>
-        <a class="tm-profile-rss" href="/feed.xml">
-          RSS 订阅
-        </a>
       </div>
     </section>
   );

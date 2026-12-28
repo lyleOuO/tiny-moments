@@ -12,11 +12,9 @@ import {
 } from "../src/client/local-draft";
 import { siteAssetKey, validateSiteAsset } from "../src/lib/images";
 import { canTransition, isPublicStatus } from "../src/lib/media-state";
-import { buildRssFeed } from "../src/lib/rss";
 import {
   dayKey,
   dayLabel,
-  escapeXml,
   groupPostsByDay,
   sha256Hex,
   timingSafeHexEqual,
@@ -93,46 +91,6 @@ describe("date grouping (Asia/Shanghai)", () => {
       ["2026-12-28", "今天", 2],
       ["2026-12-27", "昨天", 1],
     ]);
-  });
-});
-
-describe("RSS feed", () => {
-  it("escapes XML and strips illegal control characters", () => {
-    expect(escapeXml(`a & b <c> "d" 'e'`)).toBe(
-      "a &amp; b &lt;c&gt; &quot;d&quot; &apos;e&apos;",
-    );
-    expect(escapeXml("x\u0001y")).toBe("xy");
-  });
-
-  it("builds items with summary, link and thumb enclosure, no raw HTML", () => {
-    const xml = buildRssFeed({
-      siteName: "Tiny & Moments",
-      siteDescription: "desc <b>",
-      origin: "https://example.com",
-      now: Date.UTC(2026, 11, 28),
-      items: [
-        {
-          id: "p1",
-          title: "标题 & <x>",
-          content: "正文 **粗体** <script>alert(1)</script>",
-          created_at: Date.UTC(2026, 11, 28, 1, 0),
-          thumbUrl: "/media/m1/thumb",
-        },
-        {
-          id: "p2",
-          title: null,
-          content: "",
-          created_at: Date.UTC(2026, 11, 27, 1, 0),
-          thumbUrl: null,
-        },
-      ],
-    });
-    expect(xml).toContain("<title>Tiny &amp; Moments</title>");
-    expect(xml).toContain("标题 &amp; &lt;x&gt;");
-    expect(xml).not.toContain("<script>");
-    expect(xml).toContain('url="https://example.com/media/m1/thumb"');
-    expect(xml).toContain("<title>图片动态</title>");
-    expect(xml.match(/<item>/g)).toHaveLength(2);
   });
 });
 
