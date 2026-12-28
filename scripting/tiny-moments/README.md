@@ -36,7 +36,7 @@ scripting/tiny-moments/
 `urls` 参数为 URL 编码后的 JSON 数组，与 Scripting 官方脚本仓库的
 Import 链接格式一致）：
 
-<https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FlyleOuO%2Ftiny-moments%2Fmain%2Fscripting%2Ftiny-moments.scripting%22%5D>
+<https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Ftiny-moments.ysl0u0.workers.dev%2Fscripting%2Ftiny-moments.scripting%22%5D>
 
 导入后运行 `Tiny Moments`，首次打开进入配置页。
 

@@ -139,7 +139,7 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 使用步骤：
 
 1. 在后台「数据」区生成 API Token（勾选需要的权限），立即复制保存（只显示一次）。
-2. 一键导入：iPhone 上打开 [导入 Tiny Moments 到 Scripting](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FlyleOuO%2Ftiny-moments%2Fmain%2Fscripting%2Ftiny-moments.scripting%22%5D)，或手动导入仓库内 `scripting/tiny-moments.scripting` 包（源码在 `scripting/tiny-moments/`，含 `script.json`，详见 [scripting/tiny-moments/README.md](scripting/tiny-moments/README.md)）。
+2. 一键导入：iPhone 上打开 [导入 Tiny Moments 到 Scripting](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Ftiny-moments.ysl0u0.workers.dev%2Fscripting%2Ftiny-moments.scripting%22%5D)，或手动导入站点托管的 `tiny-moments.scripting` 包（`public/scripting/`，与 `scripting/tiny-moments.scripting` 同步）（源码在 `scripting/tiny-moments/`，含 `script.json`，详见 [scripting/tiny-moments/README.md](scripting/tiny-moments/README.md)）。
 3. 首次打开填写站点地址（如 `https://tiny-moments.ysl0u0.workers.dev`）与 Token，连接测试通过后即可发布。
 
 待真机验证项（图片缩放点/像素换算、HEIC 方向、上传进度、12 张大图内存等）见客户端 README 待验证章节。
