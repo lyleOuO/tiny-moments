@@ -1,6 +1,6 @@
 /**
  * Appearance settings (2026-12-29, 卡片式 + 外观 + 照片墙): background
- * veil opacity, card/panel opacity, backdrop blur and the primary
+ * veil opacity, card opacity, backdrop blur and the primary
  * colour, adjustable from the admin 站点 section and applied site-wide
  * through CSS variables injected by the layout.
  *
@@ -9,7 +9,7 @@
  * slider shows while dragging is what the server will render after save.
  *
  * Defaults reproduce the pre-settings look exactly: veil 6% (dark 20%),
- * panel/card 55% (dark 60%), backdrop blur 3px, primary teal #0f766e
+ * card 55% (dark 60%), backdrop blur 3px, primary teal #0f766e
  * (dark #14b8a6). One stored value per slider: the dark scheme derives
  * from it with the same offset the defaults have (veil +14, panel +5),
  * so untouched settings keep the old dark look and a moved slider moves
@@ -20,7 +20,7 @@
 export interface AppearanceSettings {
   /** Background veil opacity, percent 0–60. */
   veil: number;
-  /** Card / content-panel opacity, percent 30–95. */
+  /** Card opacity, percent 30–95. */
   panel: number;
   /** Backdrop blur over the background image, px 0–12. */
   blur: number;

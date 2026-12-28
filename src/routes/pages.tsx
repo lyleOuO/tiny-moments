@@ -755,7 +755,7 @@ pages.get("/admin/settings", async (c) => {
               </div>
               <div>
                 <label class="label" for="appearance-panel">
-                  <span class="label-text font-semibold">卡片 / 内容底板不透明度</span>
+                  <span class="label-text font-semibold">卡片不透明度</span>
                   <span class="label-text" id="appearance-panel-value">{settings.appearance.panel}%</span>
                 </label>
                 <input

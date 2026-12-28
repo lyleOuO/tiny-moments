@@ -56,7 +56,8 @@ describe("background image (2026-12-28)", () => {
     expect(css).toContain(".tm-bg-layer");
     expect(css).toContain("position: fixed");
     expect(css).toContain("object-fit: cover");
-    expect(css).toContain("body.tm-has-bg .tm-main");
+    // 2026-12-29: no whole-column panel over the image.
+    expect(css).not.toContain("body.tm-has-bg .tm-main");
   });
 
   it("export includes the background reference", () => {

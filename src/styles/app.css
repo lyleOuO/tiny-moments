@@ -254,15 +254,19 @@
     padding-top: var(--tm-space-4);
     padding-bottom: var(--tm-space-6);
   }
-  /* Full-site background image (2026-12-28; thinned again 2026-12-29
-     after the owner's screenshot still read as plain colour: the panel
-     spans the full phone width, so image blur + backdrop blur + veil
-     stacked into a wash). Now: image unblurred, veil 6% light / 20%
-     dark, panel 55% light / 60% dark with only 3px backdrop blur, and
-     the panel is inset 8px from the viewport edges with rounded
-     corners so the image frames the content on phones too. Muted text
-     darkens/lightens to keep >= 4.5:1 over a worst-case black/white
-     image through the panel. No image = plain colour, no shift. */
+  /* Full-site background image (2026-12-28; layers removed 2026-12-29
+     after the owner said it felt like an extra nested div and the
+     image was invisible): the fixed image + thin veil is the ONLY
+     full-page layer. There is deliberately NO whole-column content
+     panel over it — header / main / footer are transparent, so the
+     image shows directly between the cover, info row, archive row,
+     card gaps and footer. The only translucent surfaces are the
+     local ones: post cards (.tm-post), photo-wall mini cards
+     (.tm-photo) and admin form cards, whose opacity is the card
+     appearance slider (--tm-panel, default 55% / dark 60%).
+     Text that sits straight on the image (info row, archive, footer,
+     page heads) gets a soft halo in the page-bg colour plus the
+     darkened/lightened muted tokens below, instead of a panel. */
   .tm-bg-layer {
     position: fixed;
     inset: 0;
@@ -285,34 +289,27 @@
     /* Veil opacity is an appearance setting (default 6% / dark 20%). */
     background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent);
   }
+  /* Halo for text directly over the image — local readability
+     without re-introducing a full-width panel. */
   body.tm-has-bg .tm-header,
-  body.tm-has-bg .tm-main,
+  body.tm-has-bg .tm-profile-meta,
+  body.tm-has-bg .tm-archive,
+  body.tm-has-bg .tm-archive-head,
+  body.tm-has-bg .tm-footer,
+  body.tm-has-bg .tm-photos-head,
+  body.tm-has-bg .tm-empty,
+  body.tm-has-bg .tm-load-more-wrap,
+  body.tm-has-bg .tm-admin-topbar {
+    text-shadow:
+      0 1px 10px color-mix(in srgb, var(--tm-bg) 90%, transparent),
+      0 0 3px color-mix(in srgb, var(--tm-bg) 85%, transparent);
+  }
+  body.tm-has-bg .tm-profile-meta,
   body.tm-has-bg .tm-footer {
-    position: relative;
-    width: calc(100% - 16px);
-    margin-inline: auto;
-    border: 1px solid color-mix(in srgb, var(--tm-border) 55%, transparent);
-    border-radius: 24px;
-    /* Panel opacity + backdrop blur are appearance settings
-       (defaults 55% / dark 60% and 3px — the pre-slider look). */
-    background: color-mix(in srgb, var(--tm-bg) var(--tm-panel), transparent);
-    backdrop-filter: blur(var(--tm-bg-blur));
-    -webkit-backdrop-filter: blur(var(--tm-bg-blur));
-    box-shadow: 0 8px 32px rgb(0 0 0 / 0.10);
+    border-color: color-mix(in srgb, var(--tm-text) 28%, transparent);
   }
-  body.tm-has-bg .tm-header,
-  body.tm-has-bg .tm-main {
-    margin-top: 8px;
-  }
-  body.tm-has-bg .tm-footer {
-    margin-top: 8px;
-    margin-bottom: 8px;
-  }
-  body.tm-has-bg .tm-footer {
-    border-top-color: color-mix(in srgb, var(--tm-border) 70%, transparent);
-  }
-  /* Muted text (time / stats / footer) darkens over a background so it
-     keeps >= 4.5:1 even over a near-black image through the panel. */
+  /* Muted text (time / stats / footer) darkens over a background so
+     it stays readable straight on the image (with the halo above). */
   body.tm-has-bg {
     --tm-text: #1c1c1a;
     --tm-text-muted: #1f262e;
@@ -758,7 +755,7 @@
   }
   body.tm-has-bg .tm-post {
     border-color: color-mix(in srgb, var(--tm-border) 65%, transparent);
-    /* Card opacity shares the panel appearance slider. */
+    /* Card opacity is the card appearance slider (--tm-panel). */
     background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent);
     backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
     -webkit-backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);

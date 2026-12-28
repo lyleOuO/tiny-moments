@@ -194,7 +194,7 @@ if (settingsForm) {
 // ---- Appearance: sliders + primary colour with live preview ----
 // Dragging applies the same CSS variables the server injects (shared
 // appearanceVars derivation, current colour scheme) to this page, so
-// the panel, veil, preview card and primary-coloured controls update
+// the card opacity, veil, preview card and primary-coloured controls update
 // instantly; 保存外观 persists via PUT /api/settings/appearance (the
 // existing admin-session + CSRF pattern). 恢复默认 resets the inputs,
 // previews, and saves in one click.

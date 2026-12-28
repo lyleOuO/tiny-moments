@@ -203,11 +203,11 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
   const pages = readFileSync("src/routes/pages.tsx", "utf8");
   const api = readFileSync("src/routes/api.ts", "utf8");
 
-  it("background veil is thin; panel keeps text readable", () => {
-    // 2026-12-29 slimming: image unblurred, veil 6%/20%, panel
-    // 55%/60% inset 8px so the image frames the content on phones.
-    // Appearance sliders later that day moved those numbers into CSS
-    // variables with the identical defaults (injected per site).
+  it("background veil is thin; no whole-column panel over the image", () => {
+    // 2026-12-29: owner felt an extra nested layer hid the image.
+    // The whole-column content panel (header/main/footer translucent
+    // board) is gone; only local cards carry --tm-panel opacity, and
+    // text straight on the image gets a halo instead.
     expect(css).toContain("filter: saturate(1.02)");
     expect(css).not.toContain("blur(2px)");
     expect(css).toContain("--tm-veil: 6%");
@@ -217,10 +217,18 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
     expect(css).toContain(
       "background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent)",
     );
-    expect(css).toContain(
+    // No full-column panel: main/header/footer get no panel surface.
+    expect(css).not.toContain(
       "background: color-mix(in srgb, var(--tm-bg) var(--tm-panel), transparent)",
     );
-    expect(css).toContain("width: calc(100% - 16px)");
+    expect(css).not.toContain("body.tm-has-bg .tm-main");
+    expect(css).not.toContain("width: calc(100% - 16px)");
+    // Cards still use the slider; exposed text uses the halo.
+    expect(css).toContain(
+      "background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent)",
+    );
+    expect(css).toContain("body.tm-has-bg .tm-profile-meta");
+    expect(css).toContain("text-shadow:");
     expect(css).toContain("--tm-text-muted: #1f262e");
     expect(css).not.toContain("var(--tm-bg) 62%");
     expect(css).not.toContain("var(--tm-bg) 86%");
