@@ -91,6 +91,9 @@ describe("admin bottom nav (PRD v1.5 5.2)", () => {
     expect(css).toContain("env(safe-area-inset-bottom)");
     expect(css).toContain("@media (min-width: 900px)");
     expect(css).not.toContain("tm-share");
+    // LXGW WenKai site-wide with system fallback (2026-12-28).
+    expect(css).toContain('"LXGW WenKai", -apple-system');
+    expect(css).toContain('"PingFang SC"');
   });
 });
 

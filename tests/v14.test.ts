@@ -97,16 +97,22 @@ describe("feed layout rules (PRD v1.4 4.4)", () => {
 });
 
 describe("post card (PRD v1.4 4.2 / 4.7)", () => {
-  it("has no detail/share entry; time on its own right-aligned row", async () => {
+  it("has no detail/share entry; time floats top-right, no footer row", async () => {
     const html = await PostCard({ post: postRow({}) }).toString();
     expect(html).not.toContain("详情");
     expect(html).not.toContain("旧标题");
     expect(html).not.toContain("生成长图");
     expect(html).not.toContain("仅自己可见");
     expect(html).toContain('class="tm-post-time"');
+    expect(html).toContain('class="tm-post-meta"');
+    expect(html).not.toContain("tm-post-footer");
+    // Meta precedes the body so it floats at the card's top-right.
+    expect(html.indexOf("tm-post-meta")).toBeLessThan(
+      html.indexOf("tm-post-body"),
+    );
   });
 
-  it("private posts carry the lock badge left of the time", async () => {
+  it("private posts carry the lock badge beside the time", async () => {
     const html = await PostCard({
       post: postRow({ visibility: "private" }),
     }).toString();

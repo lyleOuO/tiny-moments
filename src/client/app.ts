@@ -398,8 +398,8 @@ function cardHtml(post: ApiPost): string {
     post.visibility === "private"
       ? `<span class="tm-private-badge">${LOCK_ICON}仅自己可见</span>`
       : "";
-  const footer = `<div class="tm-post-footer">${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
-  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${body}${mediaHtml(post)}${footer}</article>`;
+  const meta = `<div class="tm-post-meta">${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
+  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${meta}${body}${mediaHtml(post)}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {

@@ -2,7 +2,7 @@
 
 一个部署在 Cloudflare 上的极简个人动态网站：单管理员发布 Markdown 文字和照片（每篇最多 12 张），访客无需登录即可浏览。没有注册、评论、点赞、关注、草稿或定时发布——严格按 [PRD V1.5](docs/PRD-v1.5.md) 实现（V1.0–V1.4 保留在 [docs/PRD.md](docs/PRD.md)、[docs/PRD-v1.1.md](docs/PRD-v1.1.md)、[docs/PRD-v1.2.md](docs/PRD-v1.2.md)、[docs/PRD-v1.3.md](docs/PRD-v1.3.md) 与 [docs/PRD-v1.4.md](docs/PRD-v1.4.md) 备查）。
 
-**技术栈（PRD V1.5 正式标准）：** Hono + Hono JSX/SSR + Tailwind CSS 4 + 项目内 `tm-` 前缀 UI 基础层（设计令牌/基础组件；前台不用 daisyUI 大组件类，后台保留 daisyUI 自定义主题映射同一令牌）+ 原生 JavaScript + EasyMDE（仅写作台）+ PhotoSwipe（前台灯箱，首次点击图片时动态加载，首屏不加载）+ 浏览器端 Canvas 图片压缩（网页只存 WebP 双版本）+ 仅自己可见私密动态 + Bearer Token 后台 API（`/api/v1`）与 Scripting iOS 客户端（`scripting/tiny-moments/`，见下）+ Cloudflare Workers / Workers Assets + D1 + R2。不引入 React/Vue/Next.js 与 shadcn/MUI/Ant Design 等重组件库，不依赖运行时 CDN 与网络字体：构建产物输出到 `public/dist/`（不提交仓库）并由 Workers Assets 分发。
+**技术栈（PRD V1.5 正式标准）：** Hono + Hono JSX/SSR + Tailwind CSS 4 + 项目内 `tm-` 前缀 UI 基础层（设计令牌/基础组件；前台不用 daisyUI 大组件类，后台保留 daisyUI 自定义主题映射同一令牌）+ 原生 JavaScript + EasyMDE（仅写作台）+ PhotoSwipe（前台灯箱，首次点击图片时动态加载，首屏不加载）+ 浏览器端 Canvas 图片压缩（网页只存 WebP 双版本）+ 仅自己可见私密动态 + Bearer Token 后台 API（`/api/v1`）与 Scripting iOS 客户端（`scripting/tiny-moments/`，见下）+ Cloudflare Workers / Workers Assets + D1 + R2。不引入 React/Vue/Next.js 与 shadcn/MUI/Ant Design 等重组件库，不依赖运行时 CDN：全站字体为霞鹭文楷 LXGW WenKai（Regular 400 + Bold 700，`lxgw-wenkai-webfont` unicode-range 分片自托管于 `/dist/fonts/`，`font-display: swap` + 系统字体回退，CSP 不放宽）；构建产物输出到 `public/dist/`（不提交仓库）并由 Workers Assets 分发。
 
 ## 一键部署（推荐）
 
@@ -80,7 +80,7 @@ npm run typecheck
 
 ## 功能与安全要点
 
-- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）**右下**叠头像（无头像首字占位）/站点名/简介（名称简介右对齐、头像最右，长名称简介省略号截断），信息区展示动态数/图片数/最近更新；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；长文超过 6 行折叠、末尾「全文」当前页展开/「收起」（无详情按钮，详情页 `/post/:id` 保留直达且不折叠，404；页面只保留 title 与 meta description，**无任何分享功能**——无分享按钮/长图/卡片 meta）；每篇动态底部行单独一行，私密锁标记在左、**时间右对齐与正文右边缘齐平**；页脚「由 Cloudflare 与 Muse 驱动 · 登录」（登录后为「管理后台」）；发布成功回首页定位到新动态（补发跨分页亦可），编辑保存回后台列表定位；动态无标题，正文即内容（存量标题前台不展示，导出仍保留）；深色模式跟随系统（令牌翻转 + 双 `theme-color`，无手动开关、无 PWA）；图片**最多显示 3 张**（1 张单图原比例、2 张并排、3 张一排，超过 3 张第三张叠「+N」遮罩、未显示图片不发起网格请求，详情页同口径）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），可浏览全部最多 12 张，支持滑动/缩放/键盘/序号/焦点返回。
+- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）**右下**叠头像（无头像首字占位）/站点名/简介（名称简介右对齐、头像最右，长名称简介省略号截断），信息区展示动态数/图片数/最近更新；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；长文超过 6 行折叠、末尾「全文」当前页展开/「收起」（无详情按钮，详情页 `/post/:id` 保留直达且不折叠，404；页面只保留 title 与 meta description，**无任何分享功能**——无分享按钮/长图/卡片 meta）；每篇动态**时间在卡片右上角小字**（与正文右边缘齐平、不单独占一行，私密锁标记挨着时间）；页脚两行「站点名 · 记录日常的小瞬间」+「由 [Cloudflare](https://www.cloudflare.com) 与 [Muse](https://muse.ai) 驱动 · 登录」（登录后为「管理后台」）；发布成功回首页定位到新动态（补发跨分页亦可），编辑保存回后台列表定位；动态无标题，正文即内容（存量标题前台不展示，导出仍保留）；深色模式跟随系统（令牌翻转 + 双 `theme-color`，无手动开关、无 PWA）；图片**最多显示 3 张**（1 张单图原比例、2 张并排、3 张一排，超过 3 张第三张叠「+N」遮罩、未显示图片不发起网格请求，详情页同口径）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），可浏览全部最多 12 张，支持滑动/缩放/键盘/序号/焦点返回。
 - **仅自己可见：** 写作台开关（本地暂存同步保存）；私密动态对访客在信息流/加载更多/详情直达/公开 API/图片直链全部不可见（404 不泄露存在性，图片代理校验会话或 read Token 且私有缓存），管理员登录后可见并带锁标记；信息区统计只算公开动态，导出含私密并标注 `visibility`。
 - **单管理员：** `/login` 密码登录（只读 Secret）、HttpOnly + Secure + SameSite=Lax Cookie、D1 只存令牌哈希、退出失效、未登录访问后台跳转登录页、写入 API 返回 401、登录失败限流（同一 IP 15 分钟内失败 5 次锁定）、写入请求 CSRF/来源校验。
 - **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存正文/动态日期/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）；可选「仅自己可见」开关与「动态日期」补发旧照片（留空为现在、编辑预填当前日期、不能晚于现在，动态按该日期进入时间线）。
@@ -179,7 +179,7 @@ npx wrangler d1 execute tiny-moments-db --remote --command "SELECT * FROM cleanu
 - [ ] 详情 URL 可直接打开，删除后返回 404；页面无分享入口与 OG/Twitter meta
 - [ ] 手机相册可多选（≤12 张），预览/排序/移除/进度/重试正常；拍照入口可用，两者合并受 12 张上限约束
 - [ ] PhotoSwipe 灯箱滑动/缩放/键盘/序号正常（首屏不加载、首次点击动态加载）；写作台分栏/tab 预览与本地暂存恢复正常
-- [ ] 页面无运行时 CDN/网络字体请求；前台不加载 EasyMDE、后台不加载 PhotoSwipe；`/dist/*` 静态资源 200 且带长期缓存
+- [ ] 页面无运行时 CDN 请求，霞鹭文楷分片自托管加载（只下载命中分片）；前台不加载 EasyMDE、后台不加载 PhotoSwipe；`/dist/*` 静态资源 200 且带长期缓存
 - [ ] 未登录访问 `/admin` 跳转登录页，未登录调用写入 API 返回 401
 - [ ] 登录、发布、编辑、删除（二次确认）、退出后会话失效
 - [ ] 图片在 R2、元数据在 D1，删除动态后图片被清理

@@ -98,6 +98,7 @@ function buildCss(assets) {
     { cwd: root, stdio: "inherit" },
   );
   if (result.status !== 0) throw new Error("tailwindcss build failed");
+  appendFontFaces(tmpOut);
   const hash = createHash("sha256")
     .update(readFileSync(tmpOut))
     .digest("hex")
@@ -187,6 +188,31 @@ async function buildWebpEncoder(assets) {
     copyFileSync(sourcePath, join(distDir, fileName));
     assets[key] = `/dist/${fileName}`;
   }
+}
+
+/**
+ * LXGW WenKai （霞鹭文楷， OFL-1.1) self-hosted unicode-range shards
+ * (PRD v1.5, 2026-12-28 owner decision): copy Regular 400 + Bold 700
+ * subsets from the lxgw-wenkai-webfont package into public/dist/fonts/
+ * and append their @font-face rules (font-display: swap) to app.css.
+ * Browsers download only the shards a page's glyphs hit; CSP stays
+ * font-src 'self' — no CDN.
+ */
+function appendFontFaces(cssPath) {
+  const pkgDir = join(root, "node_modules", "lxgw-wenkai-webfont");
+  const fontsDir = join(distDir, "fonts");
+  mkdirSync(fontsDir, { recursive: true });
+  let fontCss = "";
+  for (const weight of ["regular", "bold"]) {
+    const css = readFileSync(join(pkgDir, `lxgwwenkai-${weight}.css`), "utf8");
+    fontCss += css.replaceAll("./files/", "/dist/fonts/");
+    for (const file of readdirSync(join(pkgDir, "files"))) {
+      if (file.startsWith(`lxgwwenkai-${weight}-subset-`)) {
+        copyFileSync(join(pkgDir, "files", file), join(fontsDir, file));
+      }
+    }
+  }
+  writeFileSync(cssPath, readFileSync(cssPath, "utf8") + fontCss);
 }
 
 const assets = readManifest();

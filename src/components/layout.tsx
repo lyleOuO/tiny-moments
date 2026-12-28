@@ -78,21 +78,44 @@ export function Layout(props: {
         ) : null}
         <main class={`${shell} tm-main`}>{props.children}</main>
         <footer class={`${shell} tm-footer`}>
-          <span>由 Cloudflare 与 Muse 驱动</span>
-          {kind === "public" ? (
-            <>
-              <span aria-hidden="true">·</span>
-              {props.isAdmin ? (
-                <a class="tm-footer-link" href="/admin">
-                  管理后台
-                </a>
-              ) : (
-                <a class="tm-footer-link" href="/login">
-                  登录
-                </a>
-              )}
-            </>
-          ) : null}
+          <p class="tm-footer-intro">
+            {settings.site_name} · 记录日常的小瞬间
+          </p>
+          <p class="tm-footer-powered">
+            由{" "}
+            <a
+              class="tm-footer-link"
+              href="https://www.cloudflare.com"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Cloudflare
+            </a>{" "}
+            与{" "}
+            <a
+              class="tm-footer-link"
+              href="https://muse.ai"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Muse
+            </a>{" "}
+            驱动
+            {kind === "public" ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                {props.isAdmin ? (
+                  <a class="tm-footer-link" href="/admin">
+                    管理后台
+                  </a>
+                ) : (
+                  <a class="tm-footer-link" href="/login">
+                    登录
+                  </a>
+                )}
+              </>
+            ) : null}
+          </p>
         </footer>
         {kind === "public" ? (
           <>

@@ -5,11 +5,13 @@ import type { PostWithMedia } from "../services/store";
 import { ImageGrid } from "./image-grid";
 
 /**
- * One moment (PRD v1.5 4.2/4.3/4.7): no title, no detail button, no
- * sharing entry. Long feed bodies collapse behind 「全文」. The footer
- * row is its own line: private lock marker on the left (admin only —
- * visitors never receive private posts), time right-aligned flush with
- * the body text's right edge. Detail shows full date/time, no collapse.
+ * One moment (PRD v1.5 4.2/4.3/4.7, 2026-12-28 真机反馈修订): no
+ * title, no detail button, no sharing entry. Long feed bodies collapse
+ * behind 「全文」. Time (with the private lock marker beside it, admin
+ * only — visitors never receive private posts) floats at the card's
+ * top-right, flush with the body text's right edge, taking no line of
+ * its own; body text wraps around it. Detail shows full date/time, no
+ * collapse.
  */
 export function PostCard(props: {
   post: PostWithMedia;
@@ -26,6 +28,32 @@ export function PostCard(props: {
       id={`post-${post.id}`}
       data-post-id={post.id}
     >
+      <div class="tm-post-meta">
+        {isPrivate ? (
+          <span class="tm-private-badge">
+            <svg
+              class="tm-private-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="5" y="11" width="14" height="9" rx="2" />
+              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+            </svg>
+            仅自己可见
+          </span>
+        ) : null}
+        <time
+          class="tm-post-time"
+          datetime={new Date(post.created_at).toISOString()}
+        >
+          {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
+        </time>
+      </div>
       {hasBody ? (
         detail ? (
           <div
@@ -52,32 +80,6 @@ export function PostCard(props: {
         )
       ) : null}
       <ImageGrid post={post} detail={detail} />
-      <div class="tm-post-footer">
-        {isPrivate ? (
-          <span class="tm-private-badge">
-            <svg
-              class="tm-private-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="5" y="11" width="14" height="9" rx="2" />
-              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-            仅自己可见
-          </span>
-        ) : null}
-        <time
-          class="tm-post-time"
-          datetime={new Date(post.created_at).toISOString()}
-        >
-          {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
-        </time>
-      </div>
     </article>
   );
 }

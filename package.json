@@ -13,6 +13,7 @@
     "@jsquash/webp": "^1.5.0",
     "easymde": "^2.21.0",
     "hono": "^5.0.6",
+    "lxgw-wenkai-webfont": "^1.7.0",
     "photoswipe": "^5.4.4"
   },
   "description": "Tiny Moments — a minimal single-admin personal moments site on Cloudflare Workers + D1 + R2 (Hono JSX/SSR + Tailwind CSS 4 + tm- UI foundation + EasyMDE writing desk + PhotoSwipe + per-image WebP compression with idempotent upload/publish + private posts + Bearer-token backend API with a Scripting iOS client).",

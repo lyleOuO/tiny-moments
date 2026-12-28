@@ -118,12 +118,17 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
     expect(html).not.toContain('rel="canonical"');
     expect(html).not.toContain("生成长图");
   });
-  it("footer shows driven-by line and 登录, 管理后台 when signed in", async () => {
+  it("footer shows intro + driven-by lines with external links and 登录, 管理后台 when signed in", async () => {
     const anon = await Layout({
       settings, kind: "public",
       meta: { title: "T", description: "D" }, children: "x",
     }).toString();
-    expect(anon).toContain("由 Cloudflare 与 Muse 驱动");
+    expect(anon).toContain("记录日常的小瞬间");
+    expect(anon).toContain("驱动");
+    expect(anon).toContain('href="https://www.cloudflare.com"');
+    expect(anon).toContain('href="https://muse.ai"');
+    expect(anon).toContain('target="_blank"');
+    expect(anon).toContain('rel="noopener noreferrer"');
     expect(anon).toContain('href="/login"');
     const admin = await Layout({
       settings, kind: "public", isAdmin: true,
@@ -135,7 +140,8 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
       settings, kind: "login",
       meta: { title: "登录", description: "登录" }, children: "x",
     }).toString();
-    expect(login).toContain("由 Cloudflare 与 Muse 驱动");
+    expect(login).toContain("记录日常的小瞬间");
+    expect(login).toContain('href="https://muse.ai"');
     expect(login).toContain('name="robots" content="noindex, nofollow"');
   });
 });
