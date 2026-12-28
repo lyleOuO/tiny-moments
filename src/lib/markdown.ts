@@ -1,4 +1,3 @@
-import { classifyEmbedUrl, embedKey, extractEmbeds, type EmbedRef } from "./embeds";
 import { escapeHtml } from "./util";
 
 /**
@@ -17,55 +16,6 @@ import { escapeHtml } from "./util";
  */
 
 const SAFE_PROTOCOLS = ["http:", "https:", "mailto:"];
-
-/**
- * Embed cards (21.19/21.20): whitelisted NetEase song / Bilibili
- * video links render as click-to-load cards. The allowed set is
- * computed once per document (caps + dedupe in extractEmbeds);
- * repeat/over-cap links stay ordinary links. No third-party request
- * happens at render time — client/embeds.ts fills metadata via our
- * own proxy and only loads the player iframe after a click.
- */
-interface EmbedContext {
-  allowed: Set<string>;
-  used: Set<string>;
-}
-
-function embedCardHtml(ref: EmbedRef): string {
-  const isSong = ref.type === "netease-song";
-  const source = isSong ? "网易云音乐" : "哔哩哔哩";
-  const title = isSong ? "网易云音乐歌曲" : "哔哩哔哩视频";
-  const attrs = [
-    `data-embed-type="${ref.type}"`,
-    ref.id ? `data-embed-id="${escapeHtml(ref.id)}"` : "",
-    ref.page ? `data-embed-page="${ref.page}"` : "",
-    ref.short ? `data-embed-short="1"` : "",
-    `data-embed-url="${escapeHtml(ref.url)}"`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    `<span class="tm-embed ${isSong ? "tm-embed-song" : "tm-embed-video"}" data-embed ${attrs}>` +
-    `<span class="tm-embed-cover" data-embed-cover aria-hidden="true">${isSong ? "♪" : "▶"}</span>` +
-    `<span class="tm-embed-main">` +
-    `<span class="tm-embed-title" data-embed-title>${title}</span>` +
-    `<span class="tm-embed-sub" data-embed-sub>${source}</span>` +
-    `</span>` +
-    `<button type="button" class="tm-embed-play" data-embed-play aria-label="播放${title}">▶</button>` +
-    `<a class="tm-embed-open" href="${escapeHtml(ref.url)}" target="_blank" rel="noopener noreferrer nofollow" aria-label="在${source}打开">↗</a>` +
-    `</span>`
-  );
-}
-
-function claimEmbed(ctx: EmbedContext | undefined, url: string): EmbedRef | null {
-  if (!ctx) return null;
-  const ref = classifyEmbedUrl(url);
-  if (!ref) return null;
-  const key = embedKey(ref);
-  if (!ctx.allowed.has(key) || ctx.used.has(key)) return null;
-  ctx.used.add(key);
-  return ref;
-}
 
 export function isSafeUrl(raw: string): boolean {
   const url = raw.trim();
@@ -90,7 +40,7 @@ function applyEmphasis(escaped: string): string {
     .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>");
 }
 
-export function renderInline(source: string, ctx?: EmbedContext): string {
+export function renderInline(source: string): string {
   const placeholders: string[] = [];
   const stash = (html: string): string => {
     placeholders.push(html);
@@ -113,8 +63,6 @@ export function renderInline(source: string, ctx?: EmbedContext): string {
   });
   // Links with allowlisted protocols; anything else degrades to plain text.
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, label: string, url: string) => {
-    const embed = claimEmbed(ctx, url);
-    if (embed) return stash(embedCardHtml(embed));
     const inner = applyEmphasis(escapeHtml(label));
     if (!isSafeUrl(url)) return stash(inner);
     const external = /^https?:/i.test(url);
@@ -122,16 +70,6 @@ export function renderInline(source: string, ctx?: EmbedContext): string {
     return stash(`<a href="${escapeHtml(url)}"${attrs}>${inner}</a>`);
   });
 
-  // Bare whitelisted song/video URLs become cards too; other bare
-  // URLs stay plain text exactly as before.
-  if (ctx) {
-    text = text.replace(/https?:\/\/[^\s<>"'）】]+/g, (match) => {
-      const trimmed = match.replace(/[，。；：、,.!?;:]+$/u, "").replace(/\)+$/, "");
-      const embed = claimEmbed(ctx, trimmed);
-      if (!embed) return match;
-      return stash(embedCardHtml(embed)) + match.slice(trimmed.length);
-    });
-  }
 
   const rendered = applyEmphasis(escapeHtml(text));
   return rendered.replace(/\u0000(\d+)\u0000/g, (_m, index: string) => placeholders[Number(index)] ?? "");
@@ -150,13 +88,7 @@ function isTableSeparator(line: string): boolean {
   return /^\s*\|?[\s:|-]+\|?\s*$/.test(line) && line.includes("-");
 }
 
-export function renderMarkdown(source: string, ctx?: EmbedContext): string {
-  const embedCtx: EmbedContext =
-    ctx ??
-    ({
-      allowed: new Set(extractEmbeds(source).map(embedKey)),
-      used: new Set<string>(),
-    } satisfies EmbedContext);
+export function renderMarkdown(source: string): string {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   let i = 0;
@@ -187,7 +119,7 @@ export function renderMarkdown(source: string, ctx?: EmbedContext): string {
     const heading = line.match(/^(#{1,3})\s+(.+?)\s*#*\s*$/);
     if (heading) {
       const level = heading[1].length;
-      out.push(`<h${level}>${renderInline(heading[2], embedCtx)}</h${level}>`);
+      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
       i++;
       continue;
     }
@@ -206,7 +138,7 @@ export function renderMarkdown(source: string, ctx?: EmbedContext): string {
         quoted.push(lines[i].replace(/^\s*>\s?/, ""));
         i++;
       }
-      out.push(`<blockquote>${renderMarkdown(quoted.join("\n"), embedCtx)}</blockquote>`);
+      out.push(`<blockquote>${renderMarkdown(quoted.join("\n"))}</blockquote>`);
       continue;
     }
 
@@ -219,11 +151,11 @@ export function renderMarkdown(source: string, ctx?: EmbedContext): string {
         rows.push(splitTableRow(lines[i]));
         i++;
       }
-      const head = header.map((cell) => `<th>${renderInline(cell, embedCtx)}</th>`).join("");
+      const head = header.map((cell) => `<th>${renderInline(cell)}</th>`).join("");
       const body = rows
         .map(
           (row) =>
-            `<tr>${header.map((_h, idx) => `<td>${renderInline(row[idx] ?? "", embedCtx)}</td>`).join("")}</tr>`,
+            `<tr>${header.map((_h, idx) => `<td>${renderInline(row[idx] ?? "")}</td>`).join("")}</tr>`,
         )
         .join("");
       out.push(`<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`);
@@ -242,7 +174,7 @@ export function renderMarkdown(source: string, ctx?: EmbedContext): string {
         i++;
       }
       const tag = isOrdered ? "ol" : "ul";
-      out.push(`<${tag}>${items.map((item) => `<li>${renderInline(item, embedCtx)}</li>`).join("")}</${tag}>`);
+      out.push(`<${tag}>${items.map((item) => `<li>${renderInline(item)}</li>`).join("")}</${tag}>`);
       continue;
     }
 
@@ -265,7 +197,7 @@ export function renderMarkdown(source: string, ctx?: EmbedContext): string {
       paragraph.push(next.trim());
       i++;
     }
-    out.push(`<p>${paragraph.map((part) => renderInline(part, embedCtx)).join("<br />")}</p>`);
+    out.push(`<p>${paragraph.map((part) => renderInline(part)).join("<br />")}</p>`);
   }
 
   return out.join("\n");

@@ -31,7 +31,6 @@ import {
 import { moodOption } from "../lib/post-meta";
 import { placeholderBackground } from "../lib/placeholder";
 import { installDeleteUndo } from "./delete-undo";
-import { enhanceEmbeds } from "./embeds";
 
 const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 
@@ -579,7 +578,6 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
   if (!node) return;
   watchBrokenImages(node);
   watchLqipImages(node);
-  enhanceEmbeds(node);
   timeline.appendChild(node);
   initCollapsibles(node);
 }
@@ -825,7 +823,6 @@ if (typeof document !== "undefined") {
   document.documentElement.classList.add("tm-js");
   watchBrokenImages(document);
   watchLqipImages(document);
-  enhanceEmbeds(document);
   // Capture-phase error listener covers images appended later (error
   // events do not bubble).
   document.addEventListener(

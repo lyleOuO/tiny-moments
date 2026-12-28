@@ -11,11 +11,8 @@ import {
   mediaStoredBytes,
   parseBatchRequest,
   parseSnapshot,
-  pickFeatured,
-  summarizeYear,
 } from "../src/lib/batch3";
 import {
-  getYearReview,
   listOptimizeCandidates,
   listRevisions,
   pruneRevisions,
@@ -158,47 +155,14 @@ describe("21.10 backup zip", () => {
   });
 });
 
-describe("21.15 year in review", () => {
-  it("summarizes months and busiest month", () => {
-    const review = summarizeYear(2026, [
-      { month: 12, imageCount: 3 },
-      { month: 12, imageCount: 1 },
-      { month: 1, imageCount: 0 },
-    ]);
-    expect(review.postCount).toBe(3);
-    expect(review.imageCount).toBe(4);
-    expect(review.busiestMonth).toBe(12);
-    expect(review.busiestCount).toBe(2);
-    expect(review.months[0]).toBe(1);
-  });
-
-  it("featured: pinned first, then even spread, deterministic", () => {
-    const items = Array.from({ length: 20 }, (_, i) => ({
-      id: i,
-      pinned: i === 19,
-    }));
-    const picked = pickFeatured(items, 5);
-    expect(picked[0].id).toBe(19);
-    expect(picked.length).toBe(5);
-    expect(pickFeatured(items, 5)).toEqual(picked);
-  });
-
-  it("visitor aggregation excludes private posts and years", async () => {
-    const { env, db } = makeEnv();
-    const insert = db.prepare(
-      "INSERT INTO posts (id, content, created_at, updated_at, visibility, pinned_at) VALUES (?, ?, ?, ?, ?, ?)",
-    );
-    const dec2026 = Date.UTC(2026, 11, 20, 4);
-    const jan2025 = Date.UTC(2025, 0, 10, 4);
-    insert.run("pub", "公开", dec2026, dec2026, "public", null);
-    insert.run("priv", "秘密", jan2025, jan2025, "private", null);
-    const visitor = await getYearReview(env, false, "Asia/Shanghai", null);
-    expect(visitor.years).toEqual([2026]);
-    expect(visitor.review?.postCount).toBe(1);
-    const admin = await getYearReview(env, true, "Asia/Shanghai", 2025);
-    expect(admin.years).toEqual([2026, 2025]);
-    expect(admin.review?.year).toBe(2025);
-    expect(admin.review?.postCount).toBe(1);
+describe("21.15 year in review removed (2026-12-29)", () => {
+  it("no /year route, no homepage entry, no year styles", () => {
+    const pages = readFileSync("src/routes/pages.tsx", "utf8");
+    expect(pages).not.toContain('pages.get("/year"');
+    expect(pages).not.toContain('href="/year"');
+    expect(pages).not.toContain("年度回顾");
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).not.toContain(".tm-year-");
   });
 });
 

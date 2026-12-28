@@ -3,13 +3,6 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error node:sqlite types not installed
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import {
-  classifyEmbedUrl,
-  embedPlayerUrl,
-  extractEmbeds,
-  formatDuration,
-  isAllowedCoverUrl,
-} from "../src/lib/embeds";
 import { renderMarkdown } from "../src/lib/markdown";
 import {
   cityFromReverseGeocode,
@@ -169,7 +162,7 @@ describe("21.13 mood / 21.14 city", () => {
     expect(index).toContain("connect-src 'self' https://api.bigdatacloud.net");
   });
 
-  it("serialize exposes mood/city/embeds/placeholder", () => {
+  it("serialize exposes mood/city/placeholder", () => {
     const { db } = makeEnv();
     const post = db.prepare("SELECT * FROM posts WHERE id='pub'").get() as never;
     const out = serializePost({
@@ -188,80 +181,44 @@ describe("21.13 mood / 21.14 city", () => {
   });
 });
 
-describe("21.19/21.20 embed cards", () => {
-  it("whitelist classification; non-single/non-video degrade", () => {
-    expect(classifyEmbedUrl("https://music.163.com/song?id=123")?.id).toBe("123");
-    expect(classifyEmbedUrl("https://music.163.com/#/song?id=456")?.id).toBe("456");
-    expect(classifyEmbedUrl("https://y.music.163.com/m/song?id=789")?.id).toBe("789");
-    expect(classifyEmbedUrl("https://music.163.com/playlist?id=1")).toBeNull();
-    expect(classifyEmbedUrl("https://music.163.com/album?id=1")).toBeNull();
-    expect(classifyEmbedUrl("https://163cn.tv/abc123")?.short).toBe(true);
-    expect(classifyEmbedUrl("https://www.bilibili.com/video/BV1GJ411x7h7?p=2")).toMatchObject({
-      id: "BV1GJ411x7h7",
-      page: 2,
-    });
-    expect(classifyEmbedUrl("https://m.bilibili.com/video/av170001")?.id).toBe("av170001");
-    expect(classifyEmbedUrl("https://www.bilibili.com/bangumi/play/ep1")).toBeNull();
-    expect(classifyEmbedUrl("https://live.bilibili.com/123")).toBeNull();
-    expect(classifyEmbedUrl("https://b23.tv/xyz789")?.short).toBe(true);
-    expect(classifyEmbedUrl("https://evil.example.com/video/BV1GJ411x7h7")).toBeNull();
-    expect(classifyEmbedUrl("javascript:alert(1)")).toBeNull();
-  });
-
-  it("caps + dedupe per post; code spans ignored", () => {
-    const songs = [1, 2, 3, 4, 1]
-      .map((id) => `https://music.163.com/song?id=${id}`)
-      .join("\n");
-    expect(extractEmbeds(songs)).toHaveLength(3);
-    const videos = ["BV1GJ411x7h7", "BV1xx411c7mD", "BV1GJ411x7h8"]
-      .map((id) => `https://www.bilibili.com/video/${id}`)
-      .join("\n");
-    expect(extractEmbeds(videos)).toHaveLength(2);
-    expect(extractEmbeds("`https://music.163.com/song?id=1`")).toHaveLength(0);
-  });
-
-  it("markdown renders click-to-load card, no iframe, ordinary degrade", () => {
-    const html = renderMarkdown("听歌 https://music.163.com/song?id=123 好");
-    expect(html).toContain("tm-embed-song");
-    expect(html).toContain("data-embed-play");
-    expect(html).not.toContain("<iframe");
-    const playlist = renderMarkdown("[歌单](https://music.163.com/playlist?id=1)");
-    expect(playlist).not.toContain("tm-embed");
-    expect(playlist).toContain("歌单");
+describe("21.19/21.20 embed cards removed (2026-12-29)", () => {
+  it("netease/bilibili links degrade to ordinary links / plain text", () => {
+    const song = renderMarkdown("[歌](https://music.163.com/song?id=123)");
+    expect(song).toContain('<a href="https://music.163.com/song?id=123"');
+    expect(song).not.toContain("tm-embed");
     const video = renderMarkdown("[视频](https://www.bilibili.com/video/BV1GJ411x7h7)");
-    expect(video).toContain("tm-embed-video");
+    expect(video).toContain('<a href="https://www.bilibili.com/video/BV1GJ411x7h7"');
+    expect(video).not.toContain("tm-embed");
+    const bare = renderMarkdown("听歌 https://music.163.com/song?id=123 好");
+    expect(bare).not.toContain("tm-embed");
+    expect(bare).not.toContain("<iframe");
   });
 
-  it("player urls + cover whitelist + duration", () => {
-    expect(
-      embedPlayerUrl({ type: "netease-song", id: "123", url: "x" }),
-    ).toContain("music.163.com/outchain/player?type=2&id=123");
-    const bili = embedPlayerUrl({
-      type: "bilibili-video",
-      id: "BV1GJ411x7h7",
-      page: 2,
-      url: "x",
-    })!;
-    expect(bili).toContain("player.bilibili.com/player.html");
-    expect(bili).toContain("danmaku=0");
-    expect(isAllowedCoverUrl("https://p1.music.126.net/a.jpg")).toBe(true);
-    expect(isAllowedCoverUrl("https://i0.hdslb.com/a.jpg")).toBe(true);
-    expect(isAllowedCoverUrl("https://evil.example.com/a.jpg")).toBe(false);
-    expect(formatDuration(65)).toBe("1:05");
-    expect(formatDuration(3661)).toBe("1:01:01");
-  });
-
-  it("CSP minimal frame/img allowance; client loads iframe on click only", () => {
-    const index = readFileSync("src/index.ts", "utf8");
-    expect(index).toContain(
-      "frame-src https://music.163.com https://player.bilibili.com",
-    );
-    const client = readFileSync("src/client/embeds.ts", "utf8");
-    expect(client).toContain('document.createElement("iframe")');
-    expect(client).toContain("/api/embeds/meta");
+  it("no meta proxy, no embed client, CSP allowances withdrawn", () => {
     const api = readFileSync("src/routes/api.ts", "utf8");
-    expect(api).toContain('api.get("/embeds/meta"');
-    expect(api).toContain("AbortSignal.timeout");
+    expect(api).not.toContain("/embeds/meta");
+    const index = readFileSync("src/index.ts", "utf8");
+    expect(index).not.toContain("music.163.com");
+    expect(index).not.toContain("bilibili");
+    expect(index).not.toContain("hdslb");
+    expect(index).not.toContain("music.126.net");
+    expect(index).toContain("frame-src 'none'");
+    // City geocode allowance stays.
+    expect(index).toContain("connect-src 'self' https://api.bigdatacloud.net");
+    const editor = readFileSync("src/client/editor.ts", "utf8");
+    expect(editor).not.toContain("embed-hint");
+    const pages = readFileSync("src/routes/pages.tsx", "utf8");
+    expect(pages).not.toContain("embed-hint");
+  });
+
+  it('"+N" overlay paints above the LQIP fade-in image', () => {
+    const css = readFileSync("src/styles/app.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const imgRule = css.match(/\.media-item \.tm-lqip-img,[^{]*\{([^}]*)\}/);
+    const moreRule = css.match(/\.tm-grid-more \{([^}]*)\}/);
+    expect(imgRule?.[1]).toContain("z-index: 1");
+    const z = moreRule?.[1].match(/z-index:\s*(\d+)/);
+    expect(z).not.toBeNull();
+    expect(Number(z?.[1])).toBeGreaterThan(1);
   });
 });
 

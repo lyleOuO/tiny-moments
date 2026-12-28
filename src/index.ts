@@ -19,14 +19,12 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  // Embed card covers only (21.19/21.20): NetEase / Bilibili image
-  // hosts; players load click-only from the two official domains.
-  "img-src 'self' data: blob: https://*.music.126.net https://i0.hdslb.com https://i1.hdslb.com https://i2.hdslb.com",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   // BigDataCloud: browser-direct city reverse-geocode (21.14), only
   // after the admin clicks 定位; coordinates never reach this server.
   "connect-src 'self' https://api.bigdatacloud.net",
-  "frame-src https://music.163.com https://player.bilibili.com",
+  "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

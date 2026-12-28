@@ -5,7 +5,6 @@ import {
   type MediaVersionFields,
   type StorageSummary,
 } from "../lib/images";
-import { extractEmbeds } from "../lib/embeds";
 import { renderMarkdown } from "../lib/markdown";
 import { escapeLikeKeyword } from "../lib/post-meta";
 import { canTransition, type MediaStatus } from "../lib/media-state";
@@ -18,10 +17,7 @@ import {
   isOptimizable,
   MAX_REVISIONS_PER_POST,
   parseSnapshot,
-  pickFeatured,
-  summarizeYear,
   type PostSnapshot,
-  type YearReview,
 } from "../lib/batch3";
 import {
   archiveMonthsFromTimestamps,
@@ -538,12 +534,6 @@ export function serializePost(post: PostWithMedia) {
     pinned_at: post.pinned_at ?? null,
     mood: post.mood ?? null,
     city: post.city ?? null,
-    embeds: extractEmbeds(post.content).map((e) => ({
-      type: e.type,
-      id: e.id,
-      ...(e.page ? { page: e.page } : {}),
-      url: e.url,
-    })),
     created_at: post.created_at,
     updated_at: post.updated_at,
     url: `/post/${post.id}`,
@@ -1045,101 +1035,6 @@ export async function pruneRevisions(env: Env, postId: string): Promise<void> {
     .bind(postId, postId, MAX_REVISIONS_PER_POST)
     .run();
   await reconcileDetachedMedia(env, postId);
-}
-
-// ------------------------------------------------- year review (21.15)
-
-export interface YearFeaturedPhoto {
-  media: MediaRow;
-  postId: string;
-  postCreatedAt: number;
-  visibility: string;
-  pinned: boolean;
-}
-
-export interface YearReviewData {
-  years: number[];
-  review: YearReview | null;
-  featured: YearFeaturedPhoto[];
-}
-
-/**
- * Year-in-review data. Visibility is decided by the caller exactly
- * like the feed: visitors aggregate public posts only (private posts
- * contribute neither counts nor photos nor even the year list),
- * the admin includes private and the page says so.
- */
-export async function getYearReview(
-  env: Env,
-  includePrivate: boolean,
-  timeZone: string,
-  requestedYear: number | null,
-): Promise<YearReviewData> {
-  const visibilityClause = includePrivate ? "" : " AND visibility = 'public'";
-  const postRows = await env.DB.prepare(
-    `SELECT id, created_at, pinned_at, visibility FROM posts
-     WHERE deleted_at IS NULL${visibilityClause}
-     ORDER BY created_at DESC, id DESC`,
-  ).all<{ id: string; created_at: number; pinned_at: number | null; visibility: string }>();
-  const byYear = new Map<number, typeof postRows.results>();
-  for (const post of postRows.results) {
-    let year: number;
-    try {
-      year = zonedDateParts(post.created_at, timeZone).year;
-    } catch {
-      year = zonedDateParts(post.created_at, "Asia/Shanghai").year;
-    }
-    const list = byYear.get(year) ?? [];
-    list.push(post);
-    byYear.set(year, list);
-  }
-  const years = [...byYear.keys()].sort((a, b) => b - a);
-  const year = requestedYear !== null && byYear.has(requestedYear)
-    ? requestedYear
-    : (years[0] ?? null);
-  if (year === null) return { years, review: null, featured: [] };
-  const posts = byYear.get(year) ?? [];
-  const postIds = new Set(posts.map((p) => p.id));
-  const mediaRows = posts.length
-    ? await env.DB.prepare(
-        `SELECT m.*, p.created_at AS post_created_at, p.visibility AS post_visibility,
-                p.pinned_at AS post_pinned_at
-         FROM media m JOIN posts p ON p.id = m.post_id
-         WHERE m.status = 'ready' AND m.detached_at IS NULL AND p.deleted_at IS NULL
-           AND p.id IN (${posts.map(() => "?").join(",")})
-         ORDER BY p.created_at DESC, p.id DESC, m.sort_order ASC, m.id ASC`,
-      )
-        .bind(...posts.map((p) => p.id))
-        .all<MediaRow & { post_created_at: number; post_visibility: string; post_pinned_at: number | null }>()
-    : { results: [] as (MediaRow & { post_created_at: number; post_visibility: string; post_pinned_at: number | null })[] };
-  const imageCountByPost = new Map<string, number>();
-  const photos: YearFeaturedPhoto[] = [];
-  for (const row of mediaRows.results) {
-    if (!postIds.has(row.post_id)) continue;
-    imageCountByPost.set(row.post_id, (imageCountByPost.get(row.post_id) ?? 0) + 1);
-    photos.push({
-      media: row,
-      postId: row.post_id,
-      postCreatedAt: row.post_created_at,
-      visibility: row.post_visibility,
-      pinned: row.post_pinned_at !== null,
-    });
-  }
-  const facts = posts.map((post) => {
-    let month: number;
-    try {
-      month = zonedDateParts(post.created_at, timeZone).month;
-    } catch {
-      month = zonedDateParts(post.created_at, "Asia/Shanghai").month;
-    }
-    return { month, imageCount: imageCountByPost.get(post.id) ?? 0 };
-  });
-  // Pinned first (newest post first within), then even time spread.
-  const ordered = [
-    ...photos.filter((p) => p.pinned),
-    ...photos.filter((p) => !p.pinned),
-  ];
-  return { years, review: summarizeYear(year, facts), featured: pickFeatured(ordered, 12) };
 }
 
 // ------------------------------------------- legacy optimisation (21.3)

@@ -1,4 +1,3 @@
-import { extractEmbeds } from "./embeds";
 import { resolveVersions } from "./images";
 import { moodOption } from "./post-meta";
 import { formatDateTime } from "./util";
@@ -56,16 +55,10 @@ export function buildExportJson(
         post.pinned_at !== null && post.pinned_at !== undefined
           ? new Date(post.pinned_at).toISOString()
           : null,
-      // Mood/city + parsed embeds (21.13/21.14/21.19/21.20); city
+      // Mood/city (21.13/21.14); city
       // name only — coordinates exist nowhere to export.
       mood: post.mood ?? null,
       city: post.city ?? null,
-      embeds: extractEmbeds(post.content).map((e) => ({
-        type: e.type,
-        id: e.id,
-        ...(e.page ? { page: e.page } : {}),
-        url: e.url,
-      })),
       url: `${origin}/post/${post.id}`,
       created_at: new Date(post.created_at).toISOString(),
       updated_at: new Date(post.updated_at).toISOString(),

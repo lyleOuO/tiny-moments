@@ -40,7 +40,6 @@ import {
   getPost,
   getRevision,
   getSettings,
-  getYearReview,
   getSiteStats,
   getStorageStats,
   listAllPostsForExport,
@@ -187,9 +186,6 @@ pages.get("/", async (c) => {
             aria-current={month ? undefined : "page"}
           >
             全部
-          </a>
-          <a class="tm-archive-chip tm-archive-year" href="/year">
-            年度回顾
           </a>
           {archiveMonths.map((entry) => (
             <a
@@ -1166,131 +1162,6 @@ async function serveExport(c: Context<{ Bindings: Env }>, ext: "json" | "md") {
 pages.get("/admin/export.json", (c) => serveExport(c, "json"));
 pages.get("/admin/export.md", (c) => serveExport(c, "md"));
 
-/**
- * Year in review (21.15): read-only yearly summary. Visitors aggregate
- * public posts only; the admin's view includes private posts and the
- * page states that口径 explicitly. Featured photos jump to the
- * original post (same destination as the photo-wall caption).
- */
-pages.get("/year", async (c) => {
-  const settings = await getSettings(c.env);
-  const admin = await isAdmin(c);
-  const yearParam = Number(c.req.query("y"));
-  const requested =
-    Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 2100
-      ? yearParam
-      : null;
-  const { years, review, featured } = await getYearReview(
-    c.env,
-    admin,
-    settings.site_timezone,
-    requested,
-  );
-  const maxMonth = review ? Math.max(1, ...review.months) : 1;
-  return c.html(
-    <Layout
-      settings={settings}
-      kind="public"
-      meta={{
-        title: review
-          ? `${review.year} 年度回顾 · ${settings.site_name}`
-          : `年度回顾 · ${settings.site_name}`,
-        description: `${settings.site_name} 的年度回顾`,
-        noindex: admin,
-      }}
-    >
-      <nav aria-label="返回">
-        <a href="/" class="tm-back-link">← 返回首页</a>
-      </nav>
-      <div class="tm-photos-head">
-        <h1 class="tm-photos-title">年度回顾</h1>
-        {review ? <span class="tm-photos-count">{review.year} 年</span> : null}
-      </div>
-      {years.length > 0 ? (
-        <nav class="tm-archive" aria-label="选择年份">
-          {years.map((year) => (
-            <a
-              class={`tm-archive-chip${review?.year === year ? " is-active" : ""}`}
-              href={`/year?y=${year}`}
-              aria-current={review?.year === year ? "page" : undefined}
-            >
-              {year}年
-            </a>
-          ))}
-        </nav>
-      ) : null}
-      {!review ? (
-        <section class="tm-empty">
-          <p class="tm-empty-title">还没有可回顾的动态。</p>
-          <p><a class="tm-archive-back" href="/">← 返回首页</a></p>
-        </section>
-      ) : (
-        <>
-          <p class="tm-year-scope">
-            {admin
-              ? "管理员视图：统计含仅自己可见动态（首页信息区只统计公开，两处口径不同）。"
-              : "统计只含公开动态。"}
-          </p>
-          <dl class="tm-year-stats">
-            <div><dt>动态</dt><dd>{review.postCount} 条</dd></div>
-            <div><dt>图片</dt><dd>{review.imageCount} 张</dd></div>
-            <div>
-              <dt>最勤月份</dt>
-              <dd>
-                {review.busiestMonth
-                  ? `${review.busiestMonth} 月 · ${review.busiestCount} 条`
-                  : "—"}
-              </dd>
-            </div>
-          </dl>
-          <section aria-label="月份分布" class="tm-year-months">
-            {review.months.map((count, index) => (
-              <div class="tm-year-month">
-                <span class="tm-year-month-label">{index + 1}月</span>
-                <span class="tm-year-month-bar" aria-hidden="true">
-                  <span style={`width:${Math.round((count / maxMonth) * 100)}%`}></span>
-                </span>
-                <span class="tm-year-month-count">{count}</span>
-              </div>
-            ))}
-          </section>
-          {featured.length > 0 ? (
-            <section aria-label="精选照片">
-              <h2 class="tm-year-featured-title">精选照片</h2>
-              <div class="tm-year-grid">
-                {featured.map((item) => {
-                  const urls = mediaUrls(item.media);
-                  return (
-                    <a
-                      class="tm-year-photo"
-                      href={`/post/${item.postId}`}
-                      aria-label={`查看原动态（${formatDateTime(item.postCreatedAt)}）`}
-                    >
-                      <img
-                        src={urls.thumbUrl}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                      />
-                      {item.visibility === "private" ? (
-                        <span class="tm-year-lock" aria-label="仅自己可见">🔒</span>
-                      ) : null}
-                    </a>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-        </>
-      )}
-    </Layout>,
-  );
-});
-
-/**
- * Edit history (21.16): admin-only list + read-only preview + restore.
- * Visitors have no route here; unauthenticated redirects to login.
- */
 pages.get("/admin/posts/:id/history", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
@@ -1392,9 +1263,9 @@ pages.get("/admin/posts/:id/history", async (c) => {
                   }}
                 />
                 {viewingMedia.length > 0 ? (
-                  <div class="tm-year-grid">
+                  <div class="tm-history-grid">
                     {viewingMedia.map((media) => (
-                      <span class="tm-year-photo">
+                      <span class="tm-history-photo">
                         <img src={mediaUrls(media).thumbUrl} alt="" loading="lazy" decoding="async" />
                       </span>
                     ))}
@@ -1618,7 +1489,6 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               <div id="write-preview" class="tm-markdown tm-write-preview" aria-live="polite"></div>
             </div>
           </div>
-          <p class="tm-embed-hint text-sm opacity-70" id="embed-hint" aria-live="polite" hidden></p>
 
           <div>
             <span class="tm-label">图片（最多 12 张，可拖入或粘贴）</span>

@@ -1071,6 +1071,9 @@
   /* "+N" overlay on the third cell when more images hide in the lightbox. */
   .tm-grid-more {
     position: absolute;
+    /* Above the LQIP fade-in img (z-index: 1) — without this the
+       loaded image paints over the "+N" overlay (2026-12-29). */
+    z-index: 2;
     inset: 0;
     display: flex;
     align-items: center;
@@ -2113,7 +2116,7 @@
   }
 
 
-  /* ---- Chapter 21 batch 2: LQIP, meta markers, embed cards -------- */
+  /* ---- Chapter 21 batch 2: LQIP, meta markers -------- */
   .tm-lqip {
     position: absolute;
     inset: 0;
@@ -2191,131 +2194,10 @@
     min-width: 0;
     max-width: 260px;
   }
-  .tm-embed {
-    display: flex;
-    align-items: center;
-    gap: var(--tm-space-3);
-    margin: var(--tm-space-2) 0;
-    padding: var(--tm-space-2);
-    border: 1px solid var(--tm-border);
-    border-radius: var(--tm-radius-lg);
-    background: var(--tm-surface-muted);
-    max-width: 100%;
-  }
-  .tm-embed-cover {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    border-radius: var(--tm-radius-md);
-    background: var(--tm-secondary, var(--tm-surface));
-    color: var(--tm-primary);
-    font-size: 22px;
-    cursor: pointer;
-  }
-  .tm-embed-song .tm-embed-cover {
-    width: 56px;
-    height: 56px;
-  }
-  .tm-embed-video .tm-embed-cover {
-    width: 112px;
-    aspect-ratio: 16 / 9;
-  }
-  .tm-embed-cover img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .tm-embed-main {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .tm-embed-title {
-    font-weight: 700;
-    line-height: 1.4;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .tm-embed-sub {
-    color: var(--tm-text-muted);
-    font-size: var(--tm-text-sm);
-    line-height: 1.4;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tm-embed-play {
-    flex: none;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: var(--tm-radius-full);
-    background: var(--tm-primary);
-    color: #ffffff;
-    font-size: 16px;
-    cursor: pointer;
-  }
-  .tm-embed-open {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    color: var(--tm-text-muted);
-    text-decoration: none;
-  }
-  .tm-embed.is-playing {
-    display: block;
-    padding: 0;
-    overflow: hidden;
-    background: #000;
-  }
-  .tm-embed-frame {
-    display: block;
-    width: 100%;
-    border: 0;
-  }
-  .tm-embed-song .tm-embed-frame {
-    height: 92px;
-    background: var(--tm-surface);
-  }
-  .tm-embed-video .tm-embed-frame {
-    aspect-ratio: 16 / 9;
-    height: auto;
-  }
-  @media (max-width: 420px) {
-    .tm-embed-video .tm-embed-cover {
-      width: 88px;
-    }
-  }
-
-
-  /* Chapter 21 batch 3 (2026-12-29): year review, batch bar, history. */
-  .tm-year-scope { color: var(--tm-text-muted); font-size: var(--tm-text-sm); margin-top: var(--tm-space-2); }
-  .tm-year-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--tm-space-3); margin-top: var(--tm-space-4); }
-  .tm-year-stats dt { color: var(--tm-text-muted); font-size: var(--tm-text-sm); }
-  .tm-year-stats dd { font-size: var(--tm-text-lg); font-weight: 700; }
-  .tm-year-months { margin-top: var(--tm-space-5); display: flex; flex-direction: column; gap: 6px; }
-  .tm-year-month { display: flex; align-items: center; gap: var(--tm-space-3); font-size: var(--tm-text-sm); }
-  .tm-year-month-label { flex: none; width: 3em; color: var(--tm-text-muted); }
-  .tm-year-month-bar { flex: 1; height: 10px; border-radius: var(--tm-radius-full); background: var(--tm-secondary); overflow: hidden; }
-  .tm-year-month-bar > span { display: block; height: 100%; border-radius: var(--tm-radius-full); background: var(--tm-primary); }
-  .tm-year-month-count { flex: none; width: 2em; text-align: right; color: var(--tm-text-muted); }
-  .tm-year-featured-title { margin-top: var(--tm-space-6); font-size: var(--tm-text-lg); font-weight: 700; }
-  .tm-year-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: var(--tm-space-3); }
-  .tm-year-photo { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--tm-secondary); }
-  .tm-year-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .tm-year-lock { position: absolute; right: 4px; bottom: 4px; font-size: 12px; }
+  /* Chapter 21 batch 3 (2026-12-29): batch bar, history. */
+  .tm-history-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: var(--tm-space-3); }
+  .tm-history-photo { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--tm-secondary); }
+  .tm-history-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .tm-batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tm-space-2); margin-top: var(--tm-space-2); }
   .tm-batch-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tm-space-1); }
   .tm-batch-tools[hidden] { display: none; }

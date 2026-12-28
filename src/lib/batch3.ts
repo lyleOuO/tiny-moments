@@ -1,6 +1,6 @@
 /**
  * Chapter 21 batch 3 pure logic (2026-12-29): streaming store-only ZIP
- * for the full backup (21.10), year-in-review aggregation (21.15),
+ * for the full backup (21.10), 
  * edit-history snapshots (21.16), batch-action validation (21.17) and
  * legacy-image optimisation candidacy (21.3). Kept dependency-free so
  * unit tests can pin every rule without a Worker runtime.
@@ -175,75 +175,6 @@ export function buildZip(
     at += part.length;
   }
   return out;
-}
-
-// ------------------------------------------------------- year in review
-
-export interface YearPostFact {
-  createdAt: number;
-  imageCount: number;
-  pinned: boolean;
-}
-
-export interface YearReview {
-  year: number;
-  postCount: number;
-  imageCount: number;
-  /** 12 entries, posts per month (site timezone, caller buckets). */
-  months: number[];
-  busiestMonth: number | null; // 1-12
-  busiestCount: number;
-}
-
-export function summarizeYear(
-  year: number,
-  facts: { month: number; imageCount: number }[],
-): YearReview {
-  const months = new Array<number>(12).fill(0);
-  let imageCount = 0;
-  for (const fact of facts) {
-    if (fact.month >= 1 && fact.month <= 12) months[fact.month - 1]++;
-    imageCount += fact.imageCount;
-  }
-  let busiestMonth: number | null = null;
-  let busiestCount = 0;
-  months.forEach((count, index) => {
-    if (count > busiestCount) {
-      busiestCount = count;
-      busiestMonth = index + 1;
-    }
-  });
-  return {
-    year,
-    postCount: facts.length,
-    imageCount,
-    months,
-    busiestMonth,
-    busiestCount,
-  };
-}
-
-/**
- * Featured photos (21.15): pinned posts' images first (newest pinned
- * first, caller orders), then an even time-spread sample of the rest.
- * Deterministic for the same input — no randomness, no recommendation.
- */
-export function pickFeatured<T extends { pinned: boolean }>(
-  items: T[],
-  limit = 12,
-): T[] {
-  if (items.length <= limit) return [...items];
-  const pinned = items.filter((i) => i.pinned);
-  const rest = items.filter((i) => !i.pinned);
-  const picked: T[] = pinned.slice(0, limit);
-  const slots = limit - picked.length;
-  if (slots > 0 && rest.length > 0) {
-    const step = rest.length / slots;
-    for (let i = 0; i < slots; i++) {
-      picked.push(rest[Math.min(rest.length - 1, Math.floor(i * step))]);
-    }
-  }
-  return picked.slice(0, limit);
 }
 
 // -------------------------------------------------------- edit history

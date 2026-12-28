@@ -37,9 +37,7 @@ import {
   MAX_IMAGES_PER_POST,
   type CompressedImage,
 } from "./image-compress";
-import { extractEmbeds } from "../lib/embeds";
 import { cityFromReverseGeocode } from "../lib/post-meta";
-import { enhanceEmbeds } from "./embeds";
 import {
   clearDraft,
   draftHasContent,
@@ -132,7 +130,6 @@ const pinnedInput = $<HTMLInputElement>("editor-pinned");
 const cityInput = $<HTMLInputElement>("editor-city");
 const locateButton = $<HTMLButtonElement>("editor-locate");
 const cityStatus = $("editor-city-status");
-const embedHint = $("embed-hint");
 const moodButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-mood-option]"),
 );
@@ -212,26 +209,9 @@ function setContent(value: string): void {
   else if (contentInput) contentInput.value = value;
 }
 
-function updateEmbedHint(): void {
-  if (!embedHint) return;
-  const embeds = extractEmbeds(getContent());
-  if (embeds.length === 0) {
-    embedHint.hidden = true;
-    embedHint.textContent = "";
-    return;
-  }
-  const songs = embeds.filter((e) => e.type === "netease-song").length;
-  const videos = embeds.filter((e) => e.type === "bilibili-video").length;
-  const parts: string[] = [];
-  if (songs) parts.push(`${songs} 张网易云歌曲卡片`);
-  if (videos) parts.push(`${videos} 张哔哩哔哩视频卡片`);
-  embedHint.textContent = `已识别 ${parts.join("、")}，发布后显示为卡片（点击才播放）；超出上限或歌单/番剧等链接会保持普通链接。`;
-  embedHint.hidden = false;
-}
 
 function onContentChanged(): void {
   dirty = true;
-  updateEmbedHint();
   schedulePreview();
   scheduleDraft();
   updatePublishState();
@@ -501,7 +481,6 @@ async function refreshPreview(): Promise<void> {
     if (token !== previewToken) return; // a newer edit superseded this
     // Server-side allowlisted renderer output only (PRD 5.3/6).
     previewEl.innerHTML = html || "<p>（空）</p>";
-    enhanceEmbeds(previewEl);
   } catch {
     if (token === previewToken) {
       previewEl.innerHTML = "<p>预览失败，请检查网络。</p>";
@@ -1399,7 +1378,6 @@ document.getElementById("logout")?.addEventListener("click", async (event) => {
   }
 });
 
-updateEmbedHint();
 checkForDraft();
 setTab("edit");
 render();
