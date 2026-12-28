@@ -334,6 +334,23 @@ export function parsePostDate(value: unknown, now = Date.now()): PostDateParse {
   return { ok: true, ts };
 }
 
+/**
+ * Resolve an edit's created_at from the date field (2026-12-29 bug fix):
+ * an explicit date wins; a provided-but-empty date (web editor cleared
+ * the picker, API sent post_date/created_at: null) means "now", matching
+ * the writing desk's 留空为现在; an omitted date field keeps the
+ * original created_at untouched.
+ */
+export function resolveEditedCreatedAt(
+  existingCreatedAt: number,
+  postDate: number | null,
+  postDateProvided: boolean,
+  now: number,
+): number {
+  if (postDate !== null) return postDate;
+  return postDateProvided ? now : existingCreatedAt;
+}
+
 /** HH:mm in the site timezone (timeline entries sit under a day heading). */
 export function formatTimeOfDay(ts: number, timeZone = "Asia/Shanghai"): string {
   return new Intl.DateTimeFormat("zh-CN", {

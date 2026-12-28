@@ -14,6 +14,7 @@ import {
   parseMonthKey,
   newSessionToken,
   parsePostDate,
+  resolveEditedCreatedAt,
   sha256Hex,
   timingSafeHexEqual,
   verifyAdminPassword,
@@ -79,6 +80,9 @@ interface PostInput {
   idempotencyKey: string | null;
   /** Explicit backdated 动态日期 (epoch ms), or null = now / keep existing. */
   postDate: number | null;
+  /** True when post_date/created_at key was present (even null/empty):
+   * on edit that means "set to now"; omitted keeps the original date. */
+  postDateProvided: boolean;
   /** 'public' | 'private' (PRD v1.5 4.7); omitted = public on create,
    * keep existing on edit. */
   visibility: "public" | "private";
@@ -152,6 +156,7 @@ function validatePostInput(
     mediaIds,
     idempotencyKey,
     postDate: parsedDate.ts,
+    postDateProvided: "post_date" in body || "created_at" in body,
     visibility: visibilityRaw === "private" ? "private" : "public",
     visibilityProvided: visibilityRaw !== undefined,
     pinned: pinnedRaw === true,
@@ -516,9 +521,14 @@ async function handleUpdatePost(
     ).bind(
       input.titleProvided ? input.title : existing.title,
       input.content,
-      // No explicit date on edit keeps the post where it is; clearing
-      // the picker never silently moves a post to "now".
-      input.postDate ?? existing.created_at,
+      // Cleared date (provided empty) -> now, same as 留空为现在 on
+      // publish; omitted date field -> keep original (2026-12-29).
+      resolveEditedCreatedAt(
+        existing.created_at,
+        input.postDate,
+        input.postDateProvided,
+        now,
+      ),
       now,
       input.visibilityProvided ? input.visibility : existing.visibility,
       // Pin state: omitted keeps existing; pinning stamps now (re-pinning

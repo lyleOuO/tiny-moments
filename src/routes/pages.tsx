@@ -884,12 +884,19 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
                 class="tm-input tm-date-input"
                 aria-describedby="editor-date-hint"
               />
-              <button type="button" class="tm-btn tm-btn-ghost" id="editor-date-clear">
+              <button
+                type="button"
+                class="tm-btn tm-btn-ghost"
+                id="editor-date-clear"
+                title="清除日期，保存后改为现在"
+              >
                 清除
               </button>
             </div>
             <p class="mt-1 text-sm opacity-70" id="editor-date-hint">
-              补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。
+              {initial.mode === "edit"
+                ? "已预填原动态日期；清除后保存将改为现在。动态会按这个日期进入时间线与日期分组。"
+                : "补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。"}
             </p>
           </div>
 

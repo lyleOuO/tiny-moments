@@ -11,6 +11,7 @@ import {
   monthKey,
   monthRange,
   parseMonthKey,
+  resolveEditedCreatedAt,
 } from "../src/lib/util";
 import {
   listArchiveMonths,
@@ -252,5 +253,27 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
     const client = readFileSync("scripting/tiny-moments/api.ts", "utf8");
     expect(client).toContain("pinned_posts");
     expect(client).toContain("pinned: payload.pinned");
+  });
+});
+
+describe("edit clears date -> now (2026-12-29 bug)", () => {
+  const original = Date.UTC(2026, 11, 20, 4, 0);
+  const saveMoment = Date.UTC(2026, 11, 28, 16, 11);
+  it("cleared date (provided empty) becomes the save moment", () => {
+    expect(resolveEditedCreatedAt(original, null, true, saveMoment)).toBe(saveMoment);
+  });
+  it("omitted date field keeps the original created_at", () => {
+    expect(resolveEditedCreatedAt(original, null, false, saveMoment)).toBe(original);
+  });
+  it("explicit date wins either way", () => {
+    const explicit = Date.UTC(2026, 11, 25, 4, 0);
+    expect(resolveEditedCreatedAt(original, explicit, true, saveMoment)).toBe(explicit);
+  });
+  it("API distinguishes provided-empty from omitted; editor copy says so", () => {
+    const api = readFileSync("src/routes/api.ts", "utf8");
+    expect(api).toContain('postDateProvided: "post_date" in body || "created_at" in body');
+    expect(api).toContain("resolveEditedCreatedAt(");
+    const pages = readFileSync("src/routes/pages.tsx", "utf8");
+    expect(pages).toContain("清除后保存将改为现在");
   });
 });
