@@ -18,6 +18,8 @@
 
 部署完成后打开分配的 `*.workers.dev` 地址，访问 `/login` 用你设置的密码登录，即可在手机上发布第一篇动态。
 
+**自定义域名（可选，PRD 21.11）：** 在 Cloudflare 控制台 Workers & Pages → `tiny-moments` → Settings → Domains & Routes 添加自定义域名（域名须已托管在同一 Cloudflare 账号，证书自动签发），或经 Workers 自定义域名 API 绑定。绑定只在 Cloudflare 侧配置，`wrangler.jsonc` 不写域名/`routes`，一键部署不受影响；`workers.dev` 与自定义域名双入口并存、不强制跳转，应用内不写死域名（Origin 校验比对 Host、CSP 为 `self`、导出链接以当前访问域名为准）。本实例已于 2026-12-29 绑定根域名 `https://0u0.pp.ua`（与 `https://tiny-moments.ysl0u0.workers.dev` 双入口）；Scripting 客户端站点地址可改填自定义域名，Token 不变。
+
 ## 手动部署
 
 前置：Node.js ≥ 20、一个 Cloudflare 账号。
