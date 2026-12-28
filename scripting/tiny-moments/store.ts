@@ -6,7 +6,7 @@
 //   不含图片二进制与 Token；未上传的本地选图不保证恢复。
 
 export type AppConfig = {
-  /** 规范化后的站点地址，如 https://tiny-moments.example.workers.dev（无尾斜杠） */
+  /** 规范化后的站点地址，如 https://0u0.pp.ua（无尾斜杠） */
   siteUrl: string
   /** API Token 明文（仅内存与 Keychain 中存在） */
   token: string

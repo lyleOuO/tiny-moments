@@ -143,7 +143,7 @@ describe("fixed minimal white, no appearance settings (2026-12-29)", () => {
     expect(html).toContain('content="#09090b"');
     expect(html).not.toContain("--tm-primary:");
     expect(html).not.toContain("tm-footer-capsule");
-    expect(html).toContain("记录日常的小瞬间");
+    expect(html).toContain("Tiny Moments · 记录日常的小瞬间");
     expect(html).toContain("https://www.cloudflare.com");
     expect(html).toContain("https://muse.ai");
   });
@@ -176,7 +176,12 @@ describe("fixed minimal white, no appearance settings (2026-12-29)", () => {
     expect(css).toMatch(/\.tm-cover-text \{[^}]*padding-bottom: var\(--tm-space-3\)/s);
     expect(css).toMatch(/\.tm-cover-text \{[^}]*max-width: calc\(100% - var\(--tm-avatar-size\) - var\(--tm-space-3\)\)/s);
     expect(css).toMatch(/\.tm-cover-text \{[^}]*text-align: right/s);
-    expect(css).toMatch(/\.tm-cover-desc \{[^}]*color: var\(--tm-text-muted\)/s);
+    expect(css).toMatch(/\.tm-cover-desc \{[^}]*color: var\(--tm-text\);/s);
+    expect(css).toMatch(/\.tm-cover-desc \{[^}]*font-weight: 700/s);
+    // pinned marker blue, sole colour accent (2026-12-29)
+    expect(css).toContain("--tm-pin: #2563eb");
+    expect(css).toContain("--tm-pin: #60a5fa");
+    expect(css).toMatch(/\.tm-pinned-badge \{[^}]*color: var\(--tm-pin\)/s);
     expect(css).not.toMatch(/\.tm-cover-desc \{[^}]*text-shadow/s);
   });
 });
@@ -473,7 +478,7 @@ describe("footer two lines + system dark (2026-12-29 capsule removed)", () => {
       meta: { title: "t", description: "d" },
       children: "x",
     }).toString();
-    expect(html).toContain("记录日常的小瞬间");
+    expect(html).toContain("Tiny Moments · 记录日常的小瞬间");
     expect(html).toContain("https://www.cloudflare.com");
     expect(html).toContain("https://muse.ai");
     expect(html).toContain("驱动");

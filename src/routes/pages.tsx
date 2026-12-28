@@ -609,7 +609,11 @@ pages.get("/admin", async (c) => {
                           {formatDateTime(p.created_at)}
                           {p.media.length ? ` · ${p.media.length} 张图片` : ""}
                           {p.visibility === "private" ? " · 仅自己可见" : ""}
-                          {p.pinned_at ? " · 置顶" : ""}
+                          {p.pinned_at ? (
+                            <span class="tm-pinned-label">{" · 置顶"}</span>
+                          ) : (
+                            ""
+                          )}
                           {moodOption(p.mood)
                             ? ` · ${moodOption(p.mood)!.icon} ${moodOption(p.mood)!.label}`
                             : ""}

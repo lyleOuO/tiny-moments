@@ -77,7 +77,7 @@ export function Layout(props: {
         <main class={`${shell} tm-main`}>{props.children}</main>
         <footer class={`${shell} tm-footer`}>
           <p class="tm-footer-intro">
-            {settings.site_name} · 记录日常的小瞬间
+            Tiny Moments · 记录日常的小瞬间
           </p>
           <p class="tm-footer-powered">
             由{" "}

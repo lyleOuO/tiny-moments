@@ -107,8 +107,9 @@ describe("cover identity readable, avatar never overlaps text (fix 3)", () => {
     expect(scrim).toContain("rgb(0 0 0 / 0.68)");
     expect(scrim).toContain("height: 55%");
     expect(ruleBody(".tm-cover-name {")).toContain("rgb(0 0 0 / 0.65)");
-    // desc now below cover: muted, no shadow
-    expect(ruleBody(".tm-cover-desc {\n    display: -webkit-box;")).toContain("color: var(--tm-text-muted)");
+    // desc below cover: near-black bold (2026-12-29), no shadow
+    expect(ruleBody(".tm-cover-desc {\n    display: -webkit-box;")).toContain("color: var(--tm-text)");
+    expect(ruleBody(".tm-cover-desc {\n    display: -webkit-box;")).toContain("font-weight: 700");
   });
 
   it("text column reserves avatar width + gap", () => {

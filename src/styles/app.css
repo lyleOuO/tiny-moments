@@ -96,6 +96,10 @@
     --tm-warning-soft: #fffaeb;
     --tm-info: #27272a;
     --tm-info-soft: #f4f4f5;
+    /* Pinned marker blue: the single colour accent on minimal white
+       (2026-12-29 owner request). */
+    --tm-pin: #2563eb;
+    --tm-pin-soft: #eff6ff;
     --tm-on-cover: #ffffff;
     --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
@@ -172,6 +176,8 @@
       --tm-warning-soft: #382a12;
       --tm-info: #e4e4e7;
       --tm-info-soft: #27272a;
+      --tm-pin: #60a5fa;
+      --tm-pin-soft: #172554;
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
       --tm-card-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 6px 20px rgb(0 0 0 / 0.3);
@@ -658,8 +664,11 @@
     -webkit-line-clamp: 1;
     overflow: hidden;
     /* Below the cover on the plain page background (white / neutral
-       dark), so muted text colour and no cover shadow. */
-    color: var(--tm-text-muted);
+       dark), no cover shadow. Owner request 2026-12-29: personal
+       intro in near-black bold (dark scheme: near-white bold via
+       --tm-text), not muted. */
+    color: var(--tm-text);
+    font-weight: 700;
     font-size: var(--tm-text-sm);
     line-height: 1.55;
   }
@@ -784,7 +793,13 @@
     flex: none;
   }
   .tm-pinned-badge {
-    color: var(--tm-primary);
+    background: var(--tm-pin-soft);
+    color: var(--tm-pin);
+  }
+  /* Admin list pinned marker text (same blue). */
+  .tm-pinned-label {
+    color: var(--tm-pin);
+    font-weight: 600;
   }
   /* Card foot: full date-time bottom-left. */
   .tm-post-foot {

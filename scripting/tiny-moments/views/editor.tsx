@@ -591,7 +591,7 @@ export function EditorView({
 
       <Section
         header={<Text>心情 / 天气与地点（可选）</Text>}
-        footer={<Text>地点只填城市名（如武汉），不保存坐标；留空不显示。网易云/B站链接在网页端显示为卡片，客户端保持普通链接。</Text>}
+        footer={<Text>地点只填城市名（如武汉），不保存坐标；留空不显示。正文链接保持普通链接。</Text>}
       >
         {MOOD_OPTIONS.map((option) => (
           <Button

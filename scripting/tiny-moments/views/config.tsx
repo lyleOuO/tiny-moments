@@ -18,7 +18,8 @@ export function ConfigView({
   onCleared: () => void
 }) {
   const dismiss = Navigation.useDismiss()
-  const [siteInput, setSiteInput] = useState(existing?.siteUrl ?? "")
+  // 新配置默认本站域名；已存旧地址（如 workers.dev）不强制覆盖，可手动改填新域名，Token 不变。
+  const [siteInput, setSiteInput] = useState(existing?.siteUrl ?? "https://0u0.pp.ua")
   const [tokenInput, setTokenInput] = useState("")
   const [testing, setTesting] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
@@ -29,7 +30,7 @@ export function ConfigView({
     if (!siteUrl) {
       await Dialog.alert({
         title: "站点地址不正确",
-        message: "请输入完整的站点地址，例如 https://tiny-moments.example.workers.dev",
+        message: "请输入完整的站点地址，例如 https://0u0.pp.ua",
       })
       return
     }
@@ -96,13 +97,13 @@ export function ConfigView({
     <List navigationTitle={existing ? "设置" : "配置 Tiny Moments"}>
       <Section
         header={<Text>站点</Text>}
-        footer={<Text>站点地址即你的 Tiny Moments 网页地址；Token 在网页后台「数据」区生成。</Text>}
+        footer={<Text>站点地址默认 https://0u0.pp.ua；已保存的旧地址（如 workers.dev）可改填新域名，Token 不变。Token 在网页后台「数据」区生成。</Text>}
       >
         <TextField
           title="站点地址"
           value={siteInput}
           onChanged={setSiteInput}
-          prompt="https://tiny-moments.….workers.dev"
+          prompt="https://0u0.pp.ua"
         />
         <SecureField
           title="API Token"
