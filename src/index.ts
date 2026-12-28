@@ -3,7 +3,7 @@ import { api } from "./routes/api";
 import { pages } from "./routes/pages";
 import { getSettings, runCleanup } from "./services/store";
 import type { Env } from "./types";
-import { notFoundPage } from "./views/layout";
+import { NotFoundPage } from "./components/layout";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -18,7 +18,7 @@ app.notFound(async (c) => {
     site_name: "Tiny Moments",
     site_description: "",
   }));
-  return c.html(notFoundPage(settings), 404);
+  return c.html(NotFoundPage({ settings }), 404);
 });
 
 app.onError((error, c) => {

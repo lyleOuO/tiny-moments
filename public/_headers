@@ -1,0 +1,4 @@
+# Content-hashed build assets (PRD v1.1 7.7): cache forever, a new build
+# produces new filenames. HTML is served by the Worker with no-cache.
+/dist/*
+  Cache-Control: public, max-age=31536000, immutable

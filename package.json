@@ -1,1 +1,41 @@
-{"cloudflare":{"bindings":{"ADMIN_PASSWORD":{"description":"The single administrator password used to log in at /login. Choose a long, unique password. It is stored only as a Workers Secret and never in the repository or database."}}},"dependencies":{"hono":"^5.0.6"},"description":"Tiny Moments — a minimal single-admin personal moments site on Cloudflare Workers + D1 + R2.","devDependencies":{"@cloudflare/workers-types":"^5.20261223.1","typescript":"^7.1.2","vitest":"^5.1.2","wrangler":"^4.177.0"},"name":"tiny-moments","private":true,"scripts":{"db:migrate":"npm run db:migrate:local","db:migrate:local":"wrangler d1 migrations apply DB --local","db:migrate:remote":"wrangler d1 migrations apply DB --remote","deploy":"npm run db:migrate:remote && wrangler deploy","dev":"wrangler dev","test":"vitest run","typecheck":"tsc --noEmit"},"type":"module","version":"1.0.0"}
+{
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_PASSWORD": {
+        "description": "The single administrator password used to log in at /login. Choose a long, unique password. It is stored only as a Workers Secret and never in the repository or database."
+      }
+    }
+  },
+  "dependencies": {
+    "easymde": "^2.21.0",
+    "hono": "^5.0.6",
+    "photoswipe": "^5.4.4"
+  },
+  "description": "Tiny Moments — a minimal single-admin personal moments site on Cloudflare Workers + D1 + R2 (Hono JSX/SSR + Tailwind CSS 4 + daisyUI + EasyMDE + PhotoSwipe).",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "name": "tiny-moments",
+  "private": true,
+  "scripts": {
+    "build:css": "node scripts/build-assets.mjs css",
+    "build:js": "node scripts/build-assets.mjs js",
+    "build": "node scripts/build-assets.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && npm run db:migrate:remote && wrangler deploy",
+    "db:migrate": "npm run db:migrate:local",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "type": "module",
+  "version": "1.1.0"
+}
