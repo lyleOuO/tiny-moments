@@ -169,7 +169,7 @@ describe("appearance settings (2026-12-29)", () => {
     ).toBe("#be123c");
   });
 
-  it("layout injects variables site-wide; footer links 照片墙 · 登录/管理后台", async () => {
+  it("layout injects variables site-wide; footer actions 照片墙 · 明暗开关 · 登录/管理后台", async () => {
     const html = await Layout({
       settings: {
         ...settings,
@@ -488,7 +488,7 @@ describe("footer theme switch (2026-12-29)", () => {
     expect(effectiveTheme("dark", false)).toBe("dark");
   });
 
-  it("footer lines unchanged, capsule switch appended below", async () => {
+  it("centered three-line footer: intro, powered-by, 照片墙 · switch · 登录 row", async () => {
     const html = await Layout({
       settings,
       kind: "public",
@@ -506,16 +506,24 @@ describe("footer theme switch (2026-12-29)", () => {
     expect(html).toContain('data-theme-choice="system"');
     expect(html).toContain('data-theme-choice="dark"');
     expect(html).toContain('aria-label="跟随系统"');
-    // Switch comes after the links line; theme bundle loads in head.
-    expect(html.indexOf("tm-footer-links")).toBeLessThan(
-      html.indexOf("tm-theme-switch"),
-    );
+    // Order: intro < powered-by < actions row （照片墙 < switch < 登录）;
+    // the old standalone links line is gone, nothing duplicated.
+    expect(html).not.toContain("tm-footer-links");
+    expect(html.indexOf("tm-footer-intro")).toBeLessThan(html.indexOf("tm-footer-powered"));
+    expect(html.indexOf("tm-footer-powered")).toBeLessThan(html.indexOf("tm-footer-actions"));
+    expect(html.indexOf('href="/photos"')).toBeLessThan(html.indexOf("tm-theme-switch"));
+    expect(html.indexOf("tm-theme-switch")).toBeLessThan(html.indexOf('href="/login"'));
+    expect(html.match(/href="\/photos"/g)).toHaveLength(1);
+    expect(html.match(/href="\/login"/g)).toHaveLength(1);
     expect(html).toMatch(/<script src="\/dist\/theme-[A-Za-z0-9]+\.js"><\/script>/);
     expect(html.indexOf("/dist/theme-")).toBeLessThan(html.indexOf("</head>"));
     const css = readFileSync("src/styles/app.css", "utf8");
     expect(css).toContain(':root[data-theme="dark"]');
     expect(css).toContain(':root:not([data-theme="light"])');
     expect(css).toContain(".tm-theme-switch");
+    expect(css).toContain(".tm-footer-actions");
+    expect(css).toMatch(/\.tm-footer \{[^}]*align-items: center/);
+    expect(css).toMatch(/\.tm-footer \{[^}]*text-align: center/);
     const appearance = readFileSync("src/lib/appearance.ts", "utf8");
     expect(appearance).toContain('[data-theme="dark"]');
     expect(appearance).toContain(':root:not([data-theme="light"])');

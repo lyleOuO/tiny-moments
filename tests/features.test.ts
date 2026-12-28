@@ -145,6 +145,10 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
     }).toString();
     expect(login).toContain("记录日常的小瞬间");
     expect(login).toContain('href="https://muse.ai"');
+    // Login page: no duplicate 登录 link in the footer actions row.
+    expect(login).not.toContain('href="/login"');
+    expect(login).toContain('href="/photos"');
+    expect(login).toContain("tm-theme-switch");
     expect(login).toContain('name="robots" content="noindex, nofollow"');
   });
 });

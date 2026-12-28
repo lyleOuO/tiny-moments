@@ -356,12 +356,14 @@
       --tm-text-muted: #e6ddd0;
     }
   }
-  /* Two-line footer (PRD v1.5 4.8, 2026-12-28 真机反馈修订): intro
-     line kept, powered-by line with Cloudflare / Muse external links. */
+  /* Centered three-line footer (PRD v1.5 4.8, 2026-12-29): intro line,
+     powered-by line below it, then 照片墙 · 明暗开关 · 登录/管理后台
+     in one row — all centered. */
   .tm-footer {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
     gap: var(--tm-space-1);
     border-top: 1px solid var(--tm-border);
     padding-top: var(--tm-space-4);
@@ -371,9 +373,19 @@
     line-height: 1.6;
   }
   .tm-footer-intro,
-  .tm-footer-powered,
-  .tm-footer-links {
+  .tm-footer-powered {
     margin: 0;
+  }
+  /* Third row: links + theme capsule inline, centered, wraps safely
+     at 375px (row is ~280px wide, well inside the content column). */
+  .tm-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--tm-space-2);
+    min-height: 44px;
+    margin-top: var(--tm-space-1);
   }
   /* Padding grows the hit area to ~44px without adding layout height. */
   .tm-footer-link {
@@ -386,13 +398,12 @@
   .tm-footer-link:hover {
     color: var(--tm-primary);
   }
-  /* Theme capsule switch (2026-12-29): light / system / dark,
-     appended below the unchanged footer lines. */
+  /* Theme capsule switch (2026-12-29): light / system / dark, inline
+     in the footer actions row between 照片墙 and 登录/管理后台. */
   .tm-theme-switch {
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    margin-top: var(--tm-space-2);
     padding: 3px;
     border: 1px solid var(--tm-border);
     border-radius: var(--tm-radius-full);
@@ -403,7 +414,7 @@
     align-items: center;
     justify-content: center;
     width: 40px;
-    height: 36px;
+    height: 38px;
     border: 0;
     border-radius: var(--tm-radius-full);
     background: transparent;
