@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# On Cloudflare this value is provided as a Workers Secret; the
+# "Deploy to Cloudflare" flow prompts for it during setup.
+ADMIN_PASSWORD=change-me-to-a-long-unique-password
