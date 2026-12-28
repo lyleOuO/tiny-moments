@@ -1,11 +1,12 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { AdminShell } from "../components/admin-shell";
 import { Layout, NotFoundPage } from "../components/layout";
 import { PostCard } from "../components/post-card";
 import { excerptFromMarkdown, formatDateTime, jsonForHtml } from "../lib/util";
 import { isAdmin } from "../middleware/auth";
-import { getPost, getSettings, listPosts } from "../services/store";
-import type { Env, SiteSettings } from "../types";
+import { getPost, getSettings, getStorageStats, listPosts } from "../services/store";
+import { resolveVersions } from "../lib/images";
+import type { Env, MediaRow, SiteSettings } from "../types";
 
 export const pages = new Hono<{ Bindings: Env }>();
 
@@ -41,8 +42,8 @@ pages.get("/", async (c) => {
       ) : (
         <>
           <section id="timeline" class="divide-y divide-base-300">
-            {posts.map((post, index) => (
-              <PostCard post={post} eagerFirst={index === 0} />
+            {posts.map((post) => (
+              <PostCard post={post} />
             ))}
           </section>
           {nextCursor ? (
@@ -77,7 +78,7 @@ pages.get("/post/:id", async (c) => {
         description,
         canonical: `${origin}/post/${post.id}`,
         ogType: "article",
-        ogImage: post.media[0] ? `${origin}/media/${post.media[0].id}` : undefined,
+        ogImage: post.media[0] ? `${origin}/media/${post.media[0].id}/display` : undefined,
       }}
     >
       <nav aria-label="返回">
@@ -85,29 +86,51 @@ pages.get("/post/:id", async (c) => {
           ← 返回首页
         </a>
       </nav>
-      <PostCard post={post} detail eagerFirst />
+      <PostCard post={post} detail />
     </Layout>,
   );
 });
 
-/** Worker-proxied image access; R2 credentials never reach the browser. */
-pages.get("/media/:id", async (c) => {
-  const media = await c.env.DB.prepare("SELECT r2_key, mime_type FROM media WHERE id = ?")
+/**
+ * Worker-proxied image access (PRD 10.6): /media/:id/thumb and
+ * /media/:id/display serve the two stored versions; bare /media/:id keeps
+ * working (display for dual-version rows, the single object for legacy).
+ * Content never changes under an ID, so responses are immutable + ETag.
+ */
+async function serveMedia(c: Context<{ Bindings: Env }>, variant: "thumb" | "display" | null) {
+  const media = await c.env.DB.prepare("SELECT * FROM media WHERE id = ?")
     .bind(c.req.param("id"))
-    .first<{ r2_key: string; mime_type: string }>();
+    .first<MediaRow>();
   if (!media) return c.text("Not found", 404);
-  const object = await c.env.MEDIA.get(media.r2_key);
+  const resolved = resolveVersions(media);
+  const key = variant === "thumb" ? resolved.thumbKey : resolved.displayKey;
+  const object = await c.env.MEDIA.get(key);
   if (!object) return c.text("Not found", 404);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("content-type", media.mime_type);
+  headers.set(
+    "content-type",
+    resolved.legacy
+      ? media.mime_type
+      : resolved.format === "jpeg"
+        ? "image/jpeg"
+        : "image/webp",
+  );
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("etag", object.httpEtag);
   headers.set("x-content-type-options", "nosniff");
+  if (object.size !== undefined) headers.set("content-length", String(object.size));
   if (c.req.header("if-none-match") === object.httpEtag) {
     return new Response(null, { status: 304, headers });
   }
   return new Response(object.body, { headers });
+}
+
+pages.get("/media/:id", (c) => serveMedia(c, null));
+pages.get("/media/:id/:variant", (c) => {
+  const variant = c.req.param("variant");
+  if (variant !== "thumb" && variant !== "display") return c.text("Not found", 404);
+  return serveMedia(c, variant);
 });
 
 pages.get("/login", async (c) => {
@@ -152,6 +175,11 @@ pages.get("/admin", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const { posts } = await listPosts(c.env, null, 50);
+  const stats = await getStorageStats(c.env);
+  const fmtBytes = (n: number) =>
+    n >= 1024 * 1024 * 1024
+      ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
+      : `${(n / 1024 / 1024).toFixed(1)} MB`;
   return c.html(
     <Layout
       settings={settings}
@@ -174,6 +202,23 @@ pages.get("/admin", async (c) => {
           </>
         }
       >
+        <section class="card mb-4 border border-base-300 bg-base-100" aria-label="存储统计">
+          <div class="card-body">
+            <h2 class="card-title text-lg">存储统计</h2>
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+              <div><dt class="text-base-content/55">动态总数</dt><dd class="text-base font-semibold" id="stat-posts">{stats.postCount}</dd></div>
+              <div><dt class="text-base-content/55">图片总数</dt><dd class="text-base font-semibold" id="stat-images">{stats.imageCount}</dd></div>
+              <div><dt class="text-base-content/55">总占用</dt><dd class="text-base font-semibold" id="stat-total">{fmtBytes(stats.totalBytes)}</dd></div>
+              <div><dt class="text-base-content/55">缩略图 thumb</dt><dd id="stat-thumb">{fmtBytes(stats.thumbBytes)}</dd></div>
+              <div><dt class="text-base-content/55">高清图 display</dt><dd id="stat-display">{fmtBytes(stats.displayBytes)}</dd></div>
+              <div><dt class="text-base-content/55">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
+              <div><dt class="text-base-content/55">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
+              <div><dt class="text-base-content/55">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
+            </dl>
+            <p class="text-sm text-base-content/55">按 D1 图片元数据汇总，与 R2 控制台实际用量可能略有偏差（暂存与待清理对象等）。</p>
+          </div>
+        </section>
+
         <section class="card border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">已发布动态</h2>
@@ -358,7 +403,7 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               <input
                 id="photos"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif"
                 multiple
                 class="sr-only"
               />
@@ -374,7 +419,7 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               />
             </div>
             <p class="mt-2 text-sm text-base-content/60">
-              支持 JPG、PNG、WebP，单张不超过 10 MB；HEIC 等格式请先在相册中转换为 JPG 再上传。
+              支持 JPG、PNG、WebP（HEIC 视浏览器解码能力），单张原始图片不超过 20 MB；选图后自动压缩为缩略图与高清图两版上传，不保存原图。
             </p>
             <p class="mt-1 text-sm text-base-content/60" id="photo-count" aria-live="polite">
               未选择图片
@@ -423,7 +468,7 @@ pages.get("/admin/posts/:id/edit", async (c) => {
           media: post.media.map((m) => ({
             type: "existing" as const,
             id: m.id,
-            url: `/media/${m.id}`,
+            url: m.thumb_key ? `/media/${m.id}/thumb` : `/media/${m.id}`,
           })),
         },
       }}

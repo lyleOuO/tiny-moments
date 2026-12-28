@@ -22,12 +22,23 @@ export function watchBrokenImages(root: QueryRoot): void {
 watchBrokenImages(document);
 
 // ---- Load more (cursor pagination, appends without resetting scroll) ----
+interface ApiMedia {
+  id: string;
+  url: string;
+  thumb_url: string;
+  display_url: string;
+  width: number | null;
+  height: number | null;
+  thumb_width: number | null;
+  thumb_height: number | null;
+}
+
 interface ApiPost {
   id: string;
   title: string | null;
   content_html: string;
   created_at: number;
-  media: { id: string; url: string }[];
+  media: ApiMedia[];
 }
 
 const loadMore = document.getElementById("load-more") as HTMLButtonElement | null;
@@ -58,17 +69,43 @@ if (loadMore) {
     if (post.media.length === 0) return "";
     const altFor = (i: number) =>
       post.title ? `${escapeHtml(post.title)} · 图片 ${i + 1}` : `动态图片 ${i + 1}`;
+    // Mirrors image-grid.tsx home rendering: thumb + srcset/sizes, lazy,
+    // anchor to display with D1 dimensions for PhotoSwipe (PRD 10.6).
+    const sizes =
+      post.media.length === 1
+        ? "(max-width: 640px) 100vw, 640px"
+        : post.media.length === 2 || post.media.length === 4
+          ? "(max-width: 640px) 50vw, 320px"
+          : "(max-width: 640px) 33vw, 213px";
+    const cell = (m: ApiMedia, i: number, single: boolean) => {
+      const known = m.width && m.height;
+      const thumbW = m.thumb_width ?? 480;
+      const srcset =
+        m.thumb_url !== m.display_url && m.width && m.width > thumbW
+          ? ` srcset="${m.thumb_url} ${thumbW}w, ${m.display_url} ${m.width}w" sizes="${sizes}"`
+          : m.thumb_url !== m.display_url
+            ? ` srcset="${m.thumb_url} ${thumbW}w" sizes="${sizes}"`
+            : "";
+      const dims =
+        m.thumb_width && m.thumb_height
+          ? ` width="${m.thumb_width}" height="${m.thumb_height}"`
+          : "";
+      const pswp = `data-pswp-width="${m.width ?? 1200}" data-pswp-height="${m.height ?? 1200}"${known ? ' data-pswp-known="1"' : ' data-pswp-fallback="natural"'}`;
+      const imgClass = single
+        ? "mx-auto max-h-[70dvh] w-auto max-w-full object-contain"
+        : "absolute inset-0 h-full w-full object-cover";
+      const anchorClass = single
+        ? "media-item relative block cursor-zoom-in overflow-hidden rounded-lg bg-base-200"
+        : "media-item relative block aspect-square cursor-zoom-in overflow-hidden rounded-lg bg-base-200";
+      const ratio =
+        single && known ? ` style="aspect-ratio: ${m.width} / ${m.height}"` : "";
+      return `<a href="${m.display_url}" class="${anchorClass}" data-lightbox-item data-index="${i}" ${pswp} aria-label="查看${single ? "大图" : `第 ${i + 1} 张图片`}"${ratio}><img src="${m.thumb_url}"${srcset}${dims} alt="${altFor(i)}" loading="lazy" decoding="async" class="${imgClass}" /><span class="media-error absolute inset-0 flex items-center justify-center bg-base-200 px-1 text-center text-sm text-base-content/55" hidden>图片加载失败</span></a>`;
+    };
     if (post.media.length === 1) {
-      const m = post.media[0];
-      return `<div class="mt-3" data-lightbox-group><a href="${m.url}" class="media-item relative block cursor-zoom-in overflow-hidden rounded-lg bg-base-200" data-lightbox-item data-index="0" data-pswp-width="1600" data-pswp-height="1200" aria-label="查看大图"><img src="${m.url}" alt="${altFor(0)}" loading="lazy" decoding="async" class="mx-auto max-h-[70dvh] w-auto max-w-full object-contain" /><span class="media-error absolute inset-0 flex items-center justify-center bg-base-200 text-sm text-base-content/55" hidden>图片加载失败</span></a></div>`;
+      return `<div class="mt-3" data-lightbox-group>${cell(post.media[0], 0, true)}</div>`;
     }
     const cols = post.media.length === 2 || post.media.length === 4 ? "grid-cols-2" : "grid-cols-3";
-    const cells = post.media
-      .map(
-        (m, i) =>
-          `<a href="${m.url}" class="media-item relative block aspect-square cursor-zoom-in overflow-hidden rounded-lg bg-base-200" data-lightbox-item data-index="${i}" data-pswp-width="1200" data-pswp-height="1200" aria-label="查看第 ${i + 1} 张图片"><img src="${m.url}" alt="${altFor(i)}" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" /><span class="media-error absolute inset-0 flex items-center justify-center bg-base-200 px-1 text-center text-sm text-base-content/55" hidden>图片加载失败</span></a>`,
-      )
-      .join("");
+    const cells = post.media.map((m, i) => cell(m, i, false)).join("");
     return `<div class="mt-3 grid gap-1.5 sm:gap-2 ${cols}" data-lightbox-group>${cells}</div>`;
   }
 

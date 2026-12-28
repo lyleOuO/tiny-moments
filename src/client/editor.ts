@@ -4,11 +4,14 @@
 // Album multi-select (no capture) + camera (capture) merge into one list.
 import EasyMDE from "easymde";
 import "easymde/dist/easymde.min.css";
+import {
+  compressImage,
+  describeOriginalRejected,
+  type CompressedImage,
+} from "./image-compress";
 
 const MAX_IMAGES = 12;
-const MAX_BYTES = 10 * 1024 * 1024;
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const ALLOWED_EXTS = ["jpg", "jpeg", "png", "webp"];
+const MAX_CONCURRENT = 2;
 
 interface InitialMedia {
   type: "existing";
@@ -19,17 +22,23 @@ interface Initial {
   mode: "new" | "edit";
   post: { id: string; title: string; content: string; media: InitialMedia[] } | null;
 }
+type ItemStatus = "queued" | "compressing" | "uploading" | "done" | "error";
+
 interface Item {
   kind: "existing" | "new";
   id?: string;
   pendingId?: string;
   file?: File;
+  compressed?: CompressedImage;
   name: string;
   previewUrl: string;
   objectUrl?: string;
-  status: "uploading" | "done" | "error";
+  status: ItemStatus;
   progress: number;
   error?: string;
+  warnings?: string[];
+  cancelled?: boolean;
+  xhr?: XMLHttpRequest;
 }
 
 const initial = JSON.parse(
@@ -183,14 +192,19 @@ function render(): void {
 
     const status = document.createElement("div");
     status.className = `text-sm ${item.status === "error" ? "text-error" : "text-base-content/60"}`;
+    const warningText = item.warnings?.length ? ` ${item.warnings.join(" ")}` : "";
     status.textContent =
-      item.status === "uploading"
-        ? `上传中 ${Math.round(item.progress || 0)}%`
-        : item.status === "error"
-          ? `上传失败：${item.error || "请重试"}`
-          : item.kind === "existing"
-            ? "已保存"
-            : "已上传，发布后可见";
+      item.status === "queued"
+        ? "等待处理…"
+        : item.status === "compressing"
+          ? "压缩中…"
+          : item.status === "uploading"
+            ? `上传中 ${Math.round(item.progress || 0)}%`
+            : item.status === "error"
+              ? `处理失败：${item.error || "请重试"}`
+              : item.kind === "existing"
+                ? "已保存"
+                : `已上传，发布后可见${warningText}`;
     main.appendChild(status);
     li.appendChild(main);
 
@@ -207,7 +221,7 @@ function render(): void {
     };
     actionButton("↑ 上移", () => move(index, -1), index === 0);
     actionButton("↓ 下移", () => move(index, 1), index === items.length - 1);
-    if (item.status === "error") actionButton("重试", () => upload(item));
+    if (item.status === "error") actionButton("重试", () => retry(item));
     actionButton("移除", () => remove(index));
     li.appendChild(actions);
 
@@ -249,18 +263,23 @@ function move(index: number, delta: number): void {
 
 function remove(index: number): void {
   const [item] = items.splice(index, 1);
+  item.cancelled = true;
+  item.xhr?.abort();
   if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
   dirty = true;
   render();
+  pumpQueue();
 }
 
 function updatePublishState(): void {
-  const uploading = items.some((i) => i.status === "uploading");
-  publishButton.disabled = submitting || uploading;
+  const busy = items.some(
+    (i) => i.status === "queued" || i.status === "compressing" || i.status === "uploading",
+  );
+  publishButton.disabled = submitting || busy;
   publishButton.textContent = submitting
     ? "发布中…"
-    : uploading
-      ? "图片上传中…"
+    : busy
+      ? "图片处理中…"
       : initial.mode === "new"
         ? "发布"
         : "保存";
@@ -273,60 +292,104 @@ function updatePublishState(): void {
   }
 }
 
-function upload(item: Item): void {
-  if (!item.file) return;
-  item.status = "uploading";
-  item.progress = 0;
-  item.error = "";
-  render();
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/upload");
-  xhr.upload.addEventListener("progress", (event) => {
-    if (event.lengthComputable) {
-      item.progress = (event.loaded / event.total) * 100;
-      render();
-    }
-  });
-  xhr.addEventListener("load", () => {
-    let body: { ok: boolean; data?: { id: string }; error?: { message: string } } | null =
-      null;
-    try {
-      body = JSON.parse(xhr.responseText);
-    } catch {
-      /* handled below */
-    }
-    if (xhr.status >= 200 && xhr.status < 300 && body?.ok && body.data) {
-      item.status = "done";
-      item.progress = 100;
-      item.pendingId = body.data.id;
-    } else {
-      item.status = "error";
-      item.error = body?.error?.message ?? "网络错误";
-    }
-    render();
-  });
-  xhr.addEventListener("error", () => {
-    item.status = "error";
-    item.error = "网络中断";
-    render();
-  });
-  const data = new FormData();
-  data.append("file", item.file);
-  xhr.send(data);
+// ---- Compress + upload pipeline (PRD 10.2/10.5): at most 2 images are
+// processed at once so 12 large photos do not exhaust phone memory. ----
+let activeWorkers = 0;
+
+function pumpQueue(): void {
+  while (activeWorkers < MAX_CONCURRENT) {
+    const next = items.find((i) => i.kind === "new" && i.status === "queued" && !i.cancelled);
+    if (!next) return;
+    activeWorkers++;
+    void processItem(next).finally(() => {
+      activeWorkers--;
+      pumpQueue();
+    });
+  }
 }
 
-function describeRejected(file: File): string | null {
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (file.type === "image/heic" || file.type === "image/heif" || ext === "heic" || ext === "heif") {
-    return `「${file.name}」是 HEIC/HEIF 格式，暂不支持。请在相册中将它转换为 JPG 后再上传。`;
+async function processItem(item: Item): Promise<void> {
+  if (!item.file || item.cancelled) return;
+  try {
+    if (!item.compressed) {
+      item.status = "compressing";
+      item.progress = 0;
+      render();
+      item.compressed = await compressImage(item.file);
+      item.warnings = item.compressed.warnings;
+      if (item.cancelled) return;
+      // Preview from the generated thumb (also fixes HEIC previews).
+      if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+      item.objectUrl = URL.createObjectURL(item.compressed.thumb);
+      item.previewUrl = item.objectUrl;
+    }
+    await uploadCompressed(item);
+  } catch (err) {
+    if (item.cancelled) return;
+    item.status = "error";
+    item.error = err instanceof Error ? err.message : "处理失败，请重试。";
+    render();
   }
-  const typeOk =
-    ALLOWED_TYPES.includes(file.type) ||
-    ((file.type === "" || file.type === "application/octet-stream") &&
-      ALLOWED_EXTS.includes(ext));
-  if (!typeOk) return `只支持 JPG、PNG、WebP 图片，已跳过：${file.name}`;
-  if (file.size > MAX_BYTES) return `单张图片不能超过 10 MB，已跳过：${file.name}`;
-  return null;
+}
+
+function uploadCompressed(item: Item): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const compressed = item.compressed;
+    if (!compressed) {
+      reject(new Error("图片尚未压缩完成。"));
+      return;
+    }
+    item.status = "uploading";
+    item.progress = 0;
+    render();
+    const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
+    xhr.open("POST", "/api/upload");
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && !item.cancelled) {
+        item.progress = (event.loaded / event.total) * 100;
+        render();
+      }
+    });
+    xhr.addEventListener("load", () => {
+      let body: { ok: boolean; data?: { id: string }; error?: { message: string } } | null =
+        null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* handled below */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body?.ok && body.data) {
+        item.status = "done";
+        item.progress = 100;
+        item.pendingId = body.data.id;
+        render();
+        resolve();
+      } else {
+        reject(new Error(body?.error?.message ?? "上传失败，请重试。"));
+      }
+    });
+    xhr.addEventListener("error", () => reject(new Error("网络中断，上传失败。")));
+    xhr.addEventListener("abort", () => resolve());
+    const ext = compressed.format === "webp" ? "webp" : "jpg";
+    const data = new FormData();
+    data.append("display", compressed.display, `display.${ext}`);
+    data.append("thumb", compressed.thumb, `thumb.${ext}`);
+    data.append("width", String(compressed.width));
+    data.append("height", String(compressed.height));
+    data.append("thumb_width", String(compressed.thumbWidth));
+    data.append("thumb_height", String(compressed.thumbHeight));
+    data.append("format", compressed.format);
+    xhr.send(data);
+  });
+}
+
+function retry(item: Item): void {
+  item.status = "queued";
+  item.error = "";
+  item.progress = 0;
+  render();
+  pumpQueue();
 }
 
 function addFiles(fileList: FileList | null): void {
@@ -341,27 +404,26 @@ function addFiles(fileList: FileList | null): void {
     files = files.slice(0, Math.max(room, 0));
   }
   for (const file of files) {
-    const rejected = describeRejected(file);
+    const rejected = describeOriginalRejected(file);
     if (rejected) {
       messages.push(rejected);
       continue;
     }
     const objectUrl = URL.createObjectURL(file);
-    const item: Item = {
+    items.push({
       kind: "new",
       file,
       name: file.name,
       previewUrl: objectUrl,
       objectUrl,
-      status: "uploading",
+      status: "queued",
       progress: 0,
-    };
-    items.push(item);
+    });
     dirty = true;
-    upload(item);
   }
   if (messages.length) showError(messages.join(" "));
   render();
+  pumpQueue();
 }
 
 photosInput.addEventListener("change", () => {
@@ -384,12 +446,16 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submitting) return;
   showError("");
-  if (items.some((i) => i.status === "uploading")) {
-    showError("还有图片正在上传，请等上传完成后再发布。");
+  if (
+    items.some(
+      (i) => i.status === "queued" || i.status === "compressing" || i.status === "uploading",
+    )
+  ) {
+    showError("还有图片正在压缩或上传，请等处理完成后再发布。");
     return;
   }
   if (items.some((i) => i.status === "error")) {
-    showError("有图片上传失败，请重试成功或移除后再发布。");
+    showError("有图片处理失败，请重试成功或移除后再发布。");
     return;
   }
   const content = editor ? editor.value() : contentInput.value;

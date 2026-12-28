@@ -1,13 +1,15 @@
-// PhotoSwipe lightbox for public pages only (PRD v1.1 4.5).
-// Image dimensions come from the already-rendered <img> natural size on the
-// client — the media table is unchanged. Unloaded images keep the placeholder
-// aspect from the server markup and are corrected once they load; opening the
-// lightbox is never blocked waiting for dimensions.
+// PhotoSwipe lightbox for public pages only (PRD v1.2 4.5/10.6).
+// Dimensions come from D1 display metadata rendered by the server
+// (data-pswp-known). Only legacy single-version images without stored
+// dimensions fall back to the loaded <img> natural size — home thumbnails
+// must never overwrite the display dimensions. Opening the lightbox is
+// never blocked waiting for dimensions.
 import PhotoSwipe from "photoswipe";
 import PhotoSwipeLightbox from "photoswipe/lightbox";
 import "photoswipe/style.css";
 
 function syncDimensions(anchor: HTMLAnchorElement): void {
+  if (anchor.dataset.pswpKnown === "1") return;
   const img = anchor.querySelector("img");
   if (!img) return;
   const apply = () => {

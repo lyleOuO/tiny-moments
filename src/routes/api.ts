@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { fail, ok, type AppContext } from "../lib/http";
-import { detectImageType, finalKey, stagingKey } from "../lib/images";
+import { dualVersionKey, validateDualImage } from "../lib/images";
 import { renderMarkdown } from "../lib/markdown";
 import { decodeCursor, newId, newSessionToken, sha256Hex, timingSafeEqual } from "../lib/util";
 import {
@@ -11,9 +11,11 @@ import {
   sessionCookie,
 } from "../middleware/auth";
 import {
+  deleteMediaObjects,
   deleteR2OrQueue,
   getPost,
   getSettings,
+  getStorageStats,
   listPosts,
   runCleanup,
   serializePost,
@@ -23,7 +25,8 @@ import {
   MAX_IMAGES_PER_POST,
   MAX_TITLE_LENGTH,
   SESSION_COOKIE,
-  maxImageBytes,
+  maxDisplayBytes,
+  maxThumbBytes,
   sessionTtlMs,
   type Env,
   type MediaRow,
@@ -107,52 +110,43 @@ async function loadPending(
   return map;
 }
 
-interface CopiedImage {
-  ref: MediaRef;
-  pending: PendingUploadRow;
-  mediaId: string;
-  r2Key: string;
-}
-
 /**
- * Copy staged uploads to their final PRD path moments/YYYY/MM/{post_id}/…
- * On any failure, already-copied objects are removed (or queued) and the
- * caller must not publish — so a post never references a missing image.
+ * Build the media INSERT for a staged dual-version upload (PRD 10.2/11).
+ * Objects already live at their final moments/YYYY/MM/{image_id}/ paths, so
+ * publishing only writes D1 rows — no object move, no extra failure surface.
+ * The display version is mirrored into r2_key/mime_type/file_size to keep
+ * the original NOT NULL columns satisfied.
  */
-async function copyPendingToFinal(
+function pendingMediaInsert(
   env: Env,
   postId: string,
-  refs: MediaRef[],
-  pending: Map<string, PendingUploadRow>,
-): Promise<CopiedImage[] | null> {
-  const copied: CopiedImage[] = [];
-  const now = new Date();
-  for (const ref of refs) {
-    if (ref.type !== "pending") continue;
-    const row = pending.get(ref.id)!;
-    const mediaId = newId();
-    const extension = row.r2_key.split(".").pop() ?? "jpg";
-    const r2Key = finalKey(now, postId, mediaId, extension);
-    try {
-      const object = await env.MEDIA.get(row.r2_key);
-      if (!object) throw new Error("staged object missing");
-      await env.MEDIA.put(r2Key, object.body, {
-        httpMetadata: { contentType: row.mime_type },
-      });
-      copied.push({ ref, pending: row, mediaId, r2Key });
-    } catch (error) {
-      console.error("Failed to finalize uploaded image", { error: String(error) });
-      for (const done of copied) await deleteR2OrQueue(env, done.r2Key, "publish rollback");
-      return null;
-    }
-  }
-  return copied;
-}
-
-async function discardStaging(env: Env, copied: CopiedImage[]): Promise<void> {
-  for (const item of copied) {
-    await deleteR2OrQueue(env, item.pending.r2_key, "staging cleanup after publish");
-  }
+  pending: PendingUploadRow,
+  sortOrder: number,
+  now: number,
+) {
+  return env.DB.prepare(
+    `INSERT INTO media (id, post_id, r2_key, mime_type, file_size, sort_order, created_at,
+                        thumb_key, display_key, format, width, height,
+                        thumb_width, thumb_height, display_size, thumb_size)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(
+    pending.id,
+    postId,
+    pending.display_key ?? pending.r2_key,
+    pending.mime_type,
+    pending.display_size ?? pending.file_size,
+    sortOrder,
+    now,
+    pending.thumb_key,
+    pending.display_key,
+    pending.format,
+    pending.width,
+    pending.height,
+    pending.thumb_width,
+    pending.thumb_height,
+    pending.display_size,
+    pending.thumb_size,
+  );
 }
 
 // ---------------------------------------------------------------- auth
@@ -240,32 +234,27 @@ api.post("/posts", requireAdminApi, async (c) => {
   if (!pending) return fail(c, 400, "upload_expired", "有图片上传已失效，请重新上传后再发布。");
 
   const postId = newId();
-  const copied = await copyPendingToFinal(c.env, postId, input.media, pending);
-  if (!copied) return fail(c, 502, "storage_error", "图片保存失败，动态未发布，请重试。");
-
   const now = Date.now();
   const statements = [
     c.env.DB.prepare(
       "INSERT INTO posts (id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
     ).bind(postId, input.title, input.content, now, now),
-    ...copied.map((item, index) =>
-      c.env.DB.prepare(
-        `INSERT INTO media (id, post_id, r2_key, mime_type, file_size, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(item.mediaId, postId, item.r2Key, item.pending.mime_type, item.pending.file_size, index, now),
-    ),
-    ...copied.map((item) =>
-      c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(item.pending.id),
-    ),
+    ...input.media.flatMap((ref, index) => {
+      const row = pending.get(ref.id)!;
+      return [
+        pendingMediaInsert(c.env, postId, row, index, now),
+        c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id),
+      ];
+    }),
   ];
   try {
     await c.env.DB.batch(statements);
   } catch (error) {
+    // Batch is atomic: pending registrations survive, so the admin can
+    // simply retry publishing without re-uploading (PRD 5.5).
     console.error("Failed to create post", { error: String(error) });
-    for (const item of copied) await deleteR2OrQueue(c.env, item.r2Key, "create post rollback");
     return fail(c, 500, "db_error", "发布失败，内容未保存，请重试。");
   }
-  await discardStaging(c.env, copied);
   const post = await getPost(c.env, postId);
   return ok(c, serializePost(post!), 201);
 });
@@ -286,10 +275,6 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
   const pending = await loadPending(c.env, input.media);
   if (!pending) return fail(c, 400, "upload_expired", "有图片上传已失效，请重新上传后再保存。");
 
-  const copied = await copyPendingToFinal(c.env, postId, input.media, pending);
-  if (!copied) return fail(c, 502, "storage_error", "图片保存失败，修改未保存，请重试。");
-  const copiedByRef = new Map(copied.map((item) => [item.ref.id, item]));
-
   const keptIds = new Set(input.media.filter((r) => r.type === "existing").map((r) => r.id));
   const removed = existing.media.filter((m) => !keptIds.has(m.id));
   const now = Date.now();
@@ -307,13 +292,10 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
           c.env.DB.prepare("UPDATE media SET sort_order = ? WHERE id = ?").bind(index, ref.id),
         ];
       }
-      const item = copiedByRef.get(ref.id)!;
+      const row = pending.get(ref.id)!;
       return [
-        c.env.DB.prepare(
-          `INSERT INTO media (id, post_id, r2_key, mime_type, file_size, sort_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(item.mediaId, postId, item.r2Key, item.pending.mime_type, item.pending.file_size, index, now),
-        c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(item.pending.id),
+        pendingMediaInsert(c.env, postId, row, index, now),
+        c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id),
       ];
     }),
   ];
@@ -321,11 +303,10 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     console.error("Failed to update post", { error: String(error) });
-    for (const item of copied) await deleteR2OrQueue(c.env, item.r2Key, "update post rollback");
     return fail(c, 500, "db_error", "保存失败，修改未生效，请重试。");
   }
-  for (const m of removed) await deleteR2OrQueue(c.env, m.r2_key, "image removed from post");
-  await discardStaging(c.env, copied);
+  // References are gone; now clean both objects of removed images (10.7).
+  for (const m of removed) await deleteMediaObjects(c.env, m, "image removed from post");
   const post = await getPost(c.env, postId);
   return ok(c, serializePost(post!));
 });
@@ -334,54 +315,126 @@ api.delete("/posts/:id", requireAdminApi, async (c) => {
   const post = await getPost(c.env, c.req.param("id"));
   if (!post) return fail(c, 404, "not_found", "动态不存在。");
   await c.env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(post.id).run();
-  for (const m of post.media) await deleteR2OrQueue(c.env, m.r2_key, "post deleted");
+  for (const m of post.media) await deleteMediaObjects(c.env, m, "post deleted");
   return ok(c, { deleted: true, id: post.id });
 });
 
 // ---------------------------------------------------------------- media
 
+/**
+ * Dual-version upload (PRD 10.2/10.9/11): one image per request, submitted
+ * as display + thumb files plus reported metadata. The server re-validates
+ * magic bytes, header dimensions, sizes and ratio consistency; any failure
+ * rejects the whole image and cleans up whichever object was written.
+ * Objects land directly at moments/YYYY/MM/{image_id}/thumb|display.ext and
+ * are registered as pending until publish references them.
+ */
 api.post("/upload", requireAdminApi, async (c) => {
+  const displayLimit = maxDisplayBytes(c.env);
+  const thumbLimit = maxThumbBytes(c.env);
+  const contentLength = Number(c.req.header("content-length") ?? "0");
+  if (contentLength > displayLimit + thumbLimit + 1024 * 1024) {
+    return fail(c, 413, "too_large", "上传内容超过大小上限，请经浏览器压缩后上传。");
+  }
   let form: FormData;
   try {
     form = await c.req.formData();
   } catch {
     return fail(c, 400, "invalid_input", "上传内容不是有效的表单数据。");
   }
-  const file = form.get("file");
-  if (!(file instanceof File)) return fail(c, 400, "invalid_input", "请选择要上传的图片。");
-  const limit = maxImageBytes(c.env);
-  if (file.size === 0) return fail(c, 400, "invalid_input", "图片文件为空。");
-  if (file.size > limit) {
-    return fail(c, 413, "too_large", `单张图片不能超过 ${Math.round(limit / 1024 / 1024)} MB。`);
+  const displayFile = form.get("display");
+  const thumbFile = form.get("thumb");
+  if (!(displayFile instanceof File) || !(thumbFile instanceof File)) {
+    return fail(c, 400, "invalid_input", "请同时提交高清图（display）与缩略图（thumb）。");
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const detected = detectImageType(bytes);
-  if (!detected) {
-    return fail(c, 415, "unsupported_type", "只支持 JPG、PNG、WebP 图片。");
-  }
-  if (file.type && file.type !== detected.mimeType) {
-    return fail(c, 415, "type_mismatch", "图片实际类型与声明类型不一致。");
+  const numField = (name: string): number | undefined => {
+    const value = form.get(name);
+    if (typeof value !== "string" || value.trim() === "") return undefined;
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 ? n : -1;
+  };
+  const declared = {
+    format: typeof form.get("format") === "string" ? (form.get("format") as string) : undefined,
+    width: numField("width"),
+    height: numField("height"),
+    thumbWidth: numField("thumb_width"),
+    thumbHeight: numField("thumb_height"),
+  };
+  if (Object.values(declared).some((v) => v === -1)) {
+    return fail(c, 400, "invalid_input", "图片元数据格式不正确。");
   }
 
-  const uploadId = newId();
-  const r2Key = stagingKey(new Date(), uploadId, detected.extension);
+  const [displayBytes, thumbBytes] = await Promise.all([
+    displayFile.arrayBuffer().then((b) => new Uint8Array(b)),
+    thumbFile.arrayBuffer().then((b) => new Uint8Array(b)),
+  ]);
+  const validation = validateDualImage(
+    { bytes: displayBytes, declaredMime: displayFile.type, fileName: displayFile.name },
+    { bytes: thumbBytes, declaredMime: thumbFile.type, fileName: thumbFile.name },
+    { displayMaxBytes: displayLimit, thumbMaxBytes: thumbLimit },
+    declared,
+  );
+  if (!validation.ok) {
+    return fail(c, validation.status, validation.code, validation.message);
+  }
+  const { format, display, thumb } = validation.image;
+  const extension = display.detected.extension;
+  const imageId = newId();
+  const nowDate = new Date();
+  const displayKey = dualVersionKey(nowDate, imageId, "display", extension);
+  const thumbKey = dualVersionKey(nowDate, imageId, "thumb", extension);
   const now = Date.now();
+  const written: string[] = [];
   try {
-    await c.env.MEDIA.put(r2Key, bytes, { httpMetadata: { contentType: detected.mimeType } });
+    await c.env.MEDIA.put(displayKey, displayBytes, {
+      httpMetadata: { contentType: display.detected.mimeType },
+    });
+    written.push(displayKey);
+    await c.env.MEDIA.put(thumbKey, thumbBytes, {
+      httpMetadata: { contentType: thumb.detected.mimeType },
+    });
+    written.push(thumbKey);
     await c.env.DB.prepare(
-      `INSERT INTO pending_uploads (id, r2_key, mime_type, file_size, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pending_uploads (id, r2_key, mime_type, file_size, created_at, expires_at,
+                                    thumb_key, display_key, format, width, height,
+                                    thumb_width, thumb_height, display_size, thumb_size)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(uploadId, r2Key, detected.mimeType, bytes.byteLength, now, now + 24 * 60 * 60 * 1000)
+      .bind(
+        imageId,
+        displayKey,
+        display.detected.mimeType,
+        display.size,
+        now,
+        now + 24 * 60 * 60 * 1000,
+        thumbKey,
+        displayKey,
+        format,
+        display.width,
+        display.height,
+        thumb.width,
+        thumb.height,
+        display.size,
+        thumb.size,
+      )
       .run();
   } catch (error) {
     console.error("Upload failed", { error: String(error) });
-    await deleteR2OrQueue(c.env, r2Key, "upload rollback");
+    for (const key of written) await deleteR2OrQueue(c.env, key, "upload rollback");
     return fail(c, 502, "storage_error", "图片上传失败，请重试。");
   }
   return ok(
     c,
-    { id: uploadId, mime_type: detected.mimeType, file_size: bytes.byteLength },
+    {
+      id: imageId,
+      format,
+      width: display.width,
+      height: display.height,
+      thumb_width: thumb.width,
+      thumb_height: thumb.height,
+      display_size: display.size,
+      thumb_size: thumb.size,
+    },
     201,
   );
 });
@@ -392,8 +445,23 @@ api.delete("/media/:id", requireAdminApi, async (c) => {
     .first<MediaRow>();
   if (!media) return fail(c, 404, "not_found", "图片不存在。");
   await c.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(media.id).run();
-  await deleteR2OrQueue(c.env, media.r2_key, "media deleted");
+  await deleteMediaObjects(c.env, media, "media deleted");
   return ok(c, { deleted: true, id: media.id });
+});
+
+/** Basic storage statistics, admin only (PRD 10.8). */
+api.get("/admin/storage-stats", requireAdminApi, async (c) => {
+  const stats = await getStorageStats(c.env);
+  return ok(c, {
+    post_count: stats.postCount,
+    image_count: stats.imageCount,
+    thumb_bytes: stats.thumbBytes,
+    display_bytes: stats.displayBytes,
+    legacy_bytes: stats.legacyBytes,
+    total_bytes: stats.totalBytes,
+    pending_uploads: stats.pendingUploads,
+    cleanup_tasks: stats.cleanupTasks,
+  });
 });
 
 /** Markdown preview for the editor, using the exact public renderer. */

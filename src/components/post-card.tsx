@@ -8,11 +8,7 @@ import { ImageGrid } from "./image-grid";
  * entries are separated by whitespace and a hairline divider from the parent.
  * Markdown HTML comes from the server-side allowlisted renderer only.
  */
-export function PostCard(props: {
-  post: PostWithMedia;
-  detail?: boolean;
-  eagerFirst?: boolean;
-}) {
+export function PostCard(props: { post: PostWithMedia; detail?: boolean }) {
   const { post, detail } = props;
   const long = post.content.length > 600;
   const truncated = !detail && long;
@@ -56,7 +52,7 @@ export function PostCard(props: {
           阅读全文
         </a>
       ) : null}
-      <ImageGrid post={post} eagerFirst={props.eagerFirst} />
+      <ImageGrid post={post} detail={detail} />
     </article>
   );
 }

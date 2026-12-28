@@ -1,4 +1,5 @@
-// Admin list actions: delete (daisyUI modal confirm), logout, site settings.
+// Admin list actions: delete (daisyUI modal confirm), logout, site
+// settings, and storage statistics refresh (PRD 10.8).
 // No PhotoSwipe / EasyMDE on this page (PRD v1.1 12.2).
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -103,4 +104,42 @@ if (settingsForm) {
       status.className = "min-h-6 text-error";
     }
   });
+}
+
+// ---- Storage statistics (server-rendered first, refreshed from the API) ----
+interface StorageStats {
+  post_count: number;
+  image_count: number;
+  thumb_bytes: number;
+  display_bytes: number;
+  legacy_bytes: number;
+  total_bytes: number;
+  pending_uploads: number;
+  cleanup_tasks: number;
+}
+
+const fmtBytes = (n: number): string =>
+  n >= 1024 * 1024 * 1024
+    ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
+    : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+if (document.getElementById("stat-total")) {
+  api<StorageStats>("/api/admin/storage-stats")
+    .then((stats) => {
+      const set = (id: string, value: string) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+      };
+      set("stat-posts", String(stats.post_count));
+      set("stat-images", String(stats.image_count));
+      set("stat-total", fmtBytes(stats.total_bytes));
+      set("stat-thumb", fmtBytes(stats.thumb_bytes));
+      set("stat-display", fmtBytes(stats.display_bytes));
+      set("stat-legacy", fmtBytes(stats.legacy_bytes));
+      set("stat-cleanup", String(stats.cleanup_tasks));
+      set("stat-pending", String(stats.pending_uploads));
+    })
+    .catch(() => {
+      // Server-rendered numbers remain visible if the refresh fails.
+    });
 }
