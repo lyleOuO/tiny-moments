@@ -90,21 +90,27 @@ export async function attachMedia(env: Env, posts: PostRow[]): Promise<PostWithM
   return posts.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
 }
 
-/** Visible posts only: soft-deleted (deleted_at) posts never appear. */
+/**
+ * Visible posts only: soft-deleted posts never appear; private posts
+ * (PRD v1.5 4.7) appear only when includePrivate (admin session or a
+ * read-scoped API token). Visitors never see them in any list.
+ */
 export async function listPosts(
   env: Env,
   cursorValue: string | null | undefined,
   limit: number,
+  includePrivate = false,
 ): Promise<{ posts: PostWithMedia[]; nextCursor: string | null }> {
   const cursor = decodeCursor(cursorValue);
+  const visibilityClause = includePrivate ? "" : " AND visibility = 'public'";
   const query = cursor
     ? env.DB.prepare(
         `SELECT * FROM posts
-         WHERE deleted_at IS NULL AND (created_at < ? OR (created_at = ? AND id < ?))
+         WHERE deleted_at IS NULL${visibilityClause} AND (created_at < ? OR (created_at = ? AND id < ?))
          ORDER BY created_at DESC, id DESC LIMIT ?`,
       ).bind(cursor.c, cursor.c, cursor.i, limit + 1)
     : env.DB.prepare(
-        "SELECT * FROM posts WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?",
+        `SELECT * FROM posts WHERE deleted_at IS NULL${visibilityClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
       ).bind(limit + 1);
   const rows = await query.all<PostRow>();
   const page = rows.results.slice(0, limit);
@@ -116,8 +122,16 @@ export async function listPosts(
   };
 }
 
-export async function getPost(env: Env, id: string): Promise<PostWithMedia | null> {
-  const post = await env.DB.prepare("SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL")
+export async function getPost(
+  env: Env,
+  id: string,
+  includePrivate = false,
+): Promise<PostWithMedia | null> {
+  const post = await env.DB.prepare(
+    `SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL${
+      includePrivate ? "" : " AND visibility = 'public'"
+    }`,
+  )
     .bind(id)
     .first<PostRow>();
   if (!post) return null;
@@ -125,8 +139,10 @@ export async function getPost(env: Env, id: string): Promise<PostWithMedia | nul
   return withMedia;
 }
 
-/** Admin edit view: same visibility rules (hidden posts are gone). */
-export const getPostForAdmin = getPost;
+/** Admin edit view: private posts included, soft-deleted still gone. */
+export function getPostForAdmin(env: Env, id: string): Promise<PostWithMedia | null> {
+  return getPost(env, id, true);
+}
 
 /**
  * Every visible post with its ready media, newest first, for the admin
@@ -159,10 +175,13 @@ export async function getSiteStats(env: Env): Promise<{
   latestAt: number | null;
 }> {
   const row = await env.DB.prepare(
-    `SELECT (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL) AS posts,
+    // Info-area statistics count public posts only, for visitors and
+    // the admin alike (PRD v1.5 4.7), so private posts never leak
+    // through counts or the latest-update time.
+    `SELECT (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL AND visibility = 'public') AS posts,
             (SELECT COUNT(*) FROM media m JOIN posts p ON p.id = m.post_id
-              WHERE m.status = 'ready' AND p.deleted_at IS NULL) AS images,
-            (SELECT MAX(created_at) FROM posts WHERE deleted_at IS NULL) AS latest`,
+              WHERE m.status = 'ready' AND p.deleted_at IS NULL AND p.visibility = 'public') AS images,
+            (SELECT MAX(created_at) FROM posts WHERE deleted_at IS NULL AND visibility = 'public') AS latest`,
   ).first<{ posts: number; images: number; latest: number | null }>();
   return {
     postCount: row?.posts ?? 0,
@@ -174,26 +193,22 @@ export async function getSiteStats(env: Env): Promise<{
 /** Public URLs for an image's two versions (legacy rows share one URL). */
 export function mediaUrls(m: MediaRow): { thumbUrl: string; displayUrl: string; legacy: boolean } {
   const resolved = resolveVersions(m);
+  // Version query: bumped (media.updated_at) when a post flips to
+  // private, so previously shared/cached public URLs stop being the
+  // canonical ones and the proxy check is what governs access.
+  const v = m.updated_at ?? m.created_at;
   if (resolved.legacy) {
-    return { thumbUrl: `/media/${m.id}`, displayUrl: `/media/${m.id}`, legacy: true };
+    return { thumbUrl: `/media/${m.id}?v=${v}`, displayUrl: `/media/${m.id}?v=${v}`, legacy: true };
   }
   return {
-    thumbUrl: `/media/${m.id}/thumb`,
-    displayUrl: `/media/${m.id}/display`,
+    thumbUrl: `/media/${m.id}/thumb?v=${v}`,
+    displayUrl: `/media/${m.id}/display?v=${v}`,
     legacy: false,
   };
 }
 
 export function serializePost(post: PostWithMedia) {
-  return {
-    id: post.id,
-    title: post.title,
-    content: post.content,
-    content_html: renderMarkdown(post.content),
-    created_at: post.created_at,
-    updated_at: post.updated_at,
-    url: `/post/${post.id}`,
-    media: post.media.map((m) => {
+  const media = post.media.map((m) => {
       const resolved = resolveVersions(m);
       const urls = mediaUrls(m);
       return {
@@ -211,9 +226,21 @@ export function serializePost(post: PostWithMedia) {
         display_size: resolved.displaySize,
         thumb_size: resolved.thumbSize,
         status: m.status,
-        sort_order: m.sort_order,
-      };
-    }),
+      sort_order: m.sort_order,
+    };
+  });
+  return {
+    id: post.id,
+    title: post.title,
+    content: post.content,
+    content_html: renderMarkdown(post.content),
+    visibility: post.visibility ?? "public",
+    created_at: post.created_at,
+    updated_at: post.updated_at,
+    url: `/post/${post.id}`,
+    media,
+    // API v1 alias (PRD v1.5 11.4); same objects as `media`.
+    images: media,
   };
 }
 

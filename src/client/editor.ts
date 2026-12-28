@@ -55,6 +55,7 @@ interface Initial {
   post: {
     id: string;
     content: string;
+    visibility?: string;
     created_at?: number;
     media: InitialMedia[];
   } | null;
@@ -114,6 +115,7 @@ const postId = initial.post?.id ?? null;
 
 const form = $<HTMLFormElement>("editor-form");
 const dateInput = $<HTMLInputElement>("editor-date");
+const privateInput = $<HTMLInputElement>("editor-private");
 const dateClearButton = $<HTMLButtonElement>("editor-date-clear");
 const contentInput = $<HTMLTextAreaElement>("content");
 const editPane = $("write-edit-pane");
@@ -271,6 +273,11 @@ dateInput?.addEventListener("change", () => {
   scheduleDraft();
   updatePublishState();
 });
+privateInput?.addEventListener("change", () => {
+  dirty = true;
+  scheduleDraft();
+  updatePublishState();
+});
 dateClearButton?.addEventListener("click", () => {
   if (!dateInput || !dateInput.value) return;
   dateInput.value = "";
@@ -363,11 +370,15 @@ function readyMediaIds(): string[] {
 function saveDraftNow(): void {
   const data = {
     content: getContent(),
+    visibilityPrivate: privateInput?.checked === true,
     postDate: dateInput?.value || null,
     mediaIds: readyMediaIds(),
   };
   const empty =
-    !data.content.trim() && data.mediaIds.length === 0 && !data.postDate;
+    !data.content.trim() &&
+    data.mediaIds.length === 0 &&
+    !data.postDate &&
+    !data.visibilityPrivate;
   if (empty && isNew) {
     clearDraft(draftStorageKey);
     draftSavedAt = null;
@@ -390,6 +401,8 @@ function scheduleDraft(): void {
 function draftDiffersFromInitial(draft: DraftData): boolean {
   const initialIds = (initial.post?.media ?? []).map((m) => m.id);
   return (
+    (draft.visibilityPrivate === true) !==
+      (initial.post?.visibility === "private") ||
     (draft.postDate ?? "") !== initialDateValue ||
     draft.content !== (initial.post?.content ?? "") ||
     draft.mediaIds.length !== initialIds.length ||
@@ -416,6 +429,7 @@ draftRestoreButton?.addEventListener("click", () => {
   pendingDraft = null;
   if (draftBanner) draftBanner.hidden = true;
   if (dateInput) dateInput.value = draft.postDate ?? "";
+  if (privateInput) privateInput.checked = draft.visibilityPrivate === true;
   setContent(draft.content);
   // Restored media are already-uploaded ready items; removing one only
   // unreferences it locally (server cleanup handles the rest). Images
@@ -1101,6 +1115,7 @@ form?.addEventListener("submit", async (event) => {
     content,
     media_ids: mediaIds,
     post_date: postDate ? postDate.toISOString() : null,
+    visibility: privateInput?.checked ? "private" : "public",
   };
   // Publish idempotency: same payload signature reuses the same key, so
   // a retry after a timeout cannot create a duplicate post.
@@ -1133,7 +1148,13 @@ form?.addEventListener("submit", async (event) => {
     if (draftTimer) clearTimeout(draftTimer);
     clearDraft(draftStorageKey);
     const id = body.data?.id ?? body.data?.post?.id;
-    window.location.href = id ? `/post/${id}` : "/admin";
+    // Publish-then-locate (PRD v1.5): new posts land on the homepage
+    // at the post itself; edits return to the admin list at that row.
+    window.location.href = id
+      ? isNew
+        ? `/?locate=${encodeURIComponent(id)}`
+        : `/admin?locate=${encodeURIComponent(id)}`
+      : "/admin";
   } catch (err) {
     // Keep editor contents and the local draft so retry just works.
     submitting = false;

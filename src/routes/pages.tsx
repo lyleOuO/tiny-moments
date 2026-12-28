@@ -17,7 +17,9 @@ import {
   groupPostsByDay,
   jsonForHtml,
 } from "../lib/util";
+import type { PostWithMedia } from "../services/store";
 import { isAdmin } from "../middleware/auth";
+import { authenticateToken } from "./api";
 import {
   getPost,
   getSettings,
@@ -43,30 +45,35 @@ pages.use("*", async (c, next) => {
 
 pages.get("/", async (c) => {
   const settings = await getSettings(c.env);
-  const [{ posts, nextCursor }, stats] = await Promise.all([
-    listPosts(c.env, null, PAGE_SIZE),
-    getSiteStats(c.env),
-  ]);
-  const origin = new URL(c.req.url).origin;
+  const admin = await isAdmin(c);
+  const locateId = c.req.query("locate") ?? null;
+  const stats = await getSiteStats(c.env);
+  // Publish-then-locate (PRD v1.5): when ?locate=<id> names a post the
+  // viewer may see, keep paging until it is included (backdated posts
+  // can sit pages deep), capped so the response stays bounded. Private
+  // posts locate only for the admin; visitors get the normal feed.
+  let posts: PostWithMedia[] = [];
+  let nextCursor: string | null = null;
+  {
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const result = await listPosts(c.env, cursor, PAGE_SIZE, admin);
+      posts = posts.concat(result.posts);
+      nextCursor = result.nextCursor;
+      cursor = result.nextCursor;
+      if (!locateId || posts.some((post) => post.id === locateId) || !cursor) break;
+    }
+  }
   const groups = groupPostsByDay(posts, Date.now(), settings.site_timezone);
   return c.html(
     <Layout
       settings={settings}
       kind="public"
       showHeader={false}
+      isAdmin={admin}
       meta={{
         title: settings.site_name,
         description: settings.site_description || settings.site_name,
-        canonical: `${origin}/`,
-        ogTitle: settings.site_name,
-        ogDescription: settings.site_description || settings.site_name,
-        ogType: "website",
-        // Cover first, avatar fallback, neither -> no og:image at all.
-        ogImage: settings.cover
-          ? `${origin}${settings.cover.url}`
-          : settings.avatar
-            ? `${origin}${settings.avatar.url}`
-            : undefined,
       }}
     >
       <CoverProfile
@@ -88,7 +95,7 @@ pages.get("/", async (c) => {
                 <h2 class="tm-day-group-title">{group.label}</h2>
                 <div class="tm-day-posts">
                   {group.posts.map((post) => (
-                    <PostCard post={post} />
+                    <PostCard post={post} located={post.id === locateId} />
                   ))}
                 </div>
               </section>
@@ -119,37 +126,21 @@ pages.get("/", async (c) => {
 
 pages.get("/post/:id", async (c) => {
   const settings = await getSettings(c.env);
-  const post = await getPost(c.env, c.req.param("id"));
-  if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
-  const origin = new URL(c.req.url).origin;
-  const shareDescription =
-    excerptFromMarkdown(post.content, 120) || settings.site_description || "图片动态";
+  const admin = await isAdmin(c);
+  // Private posts 404 for visitors, indistinguishable from nonexistent.
+  const post = await getPost(c.env, c.req.param("id"), admin);
+  if (!post) return c.html(<NotFoundPage settings={settings} isAdmin={admin} />, 404);
   const description =
-    excerptFromMarkdown(post.content) || settings.site_description || shareDescription;
+    excerptFromMarkdown(post.content) || settings.site_description || "图片动态";
   const title = firstLineExcerpt(post.content)
     ? `${firstLineExcerpt(post.content)} · ${settings.site_name}`
     : `${settings.site_name} · ${formatDateTime(post.created_at)}`;
-  const firstMedia = post.media[0];
   return c.html(
     <Layout
       settings={settings}
       kind="public"
-      meta={{
-        title,
-        description,
-        canonical: `${origin}/post/${post.id}`,
-        ogTitle: firstLineExcerpt(post.content) || settings.site_name,
-        ogDescription: shareDescription,
-        ogType: "article",
-        publishedTime: new Date(post.created_at).toISOString(),
-        ogImage: firstMedia
-          ? `${origin}${mediaUrls(firstMedia).displayUrl}`
-          : settings.cover
-            ? `${origin}${settings.cover.url}`
-            : settings.avatar
-              ? `${origin}${settings.avatar.url}`
-              : undefined,
-      }}
+      isAdmin={admin}
+      meta={{ title, description, noindex: post.visibility === "private" }}
     >
       <nav aria-label="返回">
         <a href="/" class="tm-back-link">
@@ -195,14 +186,38 @@ async function serveMedia(c: Context<{ Bindings: Env }>, variant: "thumb" | "dis
     .bind(c.req.param("id"))
     .first<MediaRow>();
   if (!media) return c.text("Not found", 404);
+  // Private-post images (PRD v1.5 4.7): only the admin session or a
+  // read-scoped Bearer token may fetch them; everyone else gets the
+  // same 404 as a nonexistent image, and shared caches never store them.
+  const owner = await c.env.DB.prepare(
+    "SELECT visibility, deleted_at FROM posts WHERE id = ?",
+  )
+    .bind(media.post_id)
+    .first<{ visibility: string; deleted_at: number | null }>();
+  if (!owner || owner.deleted_at) return c.text("Not found", 404);
+  const isPrivate = owner.visibility === "private";
+  if (isPrivate && !(await isAdmin(c))) {
+    const auth = await authenticateToken(c, "read");
+    if (!auth.ok) return c.text("Not found", 404);
+  }
   const resolved = resolveVersions(media);
   const key = variant === "thumb" ? resolved.thumbKey : resolved.displayKey;
   const object = await c.env.MEDIA.get(key);
   if (!object) return c.text("Not found", 404);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("content-type", resolved.legacy ? media.mime_type : "image/webp");
-  headers.set("cache-control", "public, max-age=31536000, immutable");
+  headers.set(
+    "content-type",
+    resolved.legacy
+      ? media.mime_type
+      : resolved.format === "jpeg"
+        ? "image/jpeg"
+        : "image/webp",
+  );
+  headers.set(
+    "cache-control",
+    isPrivate ? "private, no-store" : "public, max-age=31536000, immutable",
+  );
   headers.set("etag", object.httpEtag);
   headers.set("x-content-type-options", "nosniff");
   if (object.size !== undefined) headers.set("content-length", String(object.size));
@@ -264,7 +279,8 @@ pages.get("/login", async (c) => {
 pages.get("/admin", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
-  const { posts } = await listPosts(c.env, null, 50);
+  const locateId = c.req.query("locate") ?? null;
+  const { posts } = await listPosts(c.env, null, 50, true);
   return c.html(
     <Layout
       settings={settings}
@@ -291,7 +307,10 @@ pages.get("/admin", async (c) => {
                   const label =
                     excerptFromMarkdown(p.content, 60) || "（图片动态）";
                   return (
-                    <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                    <li
+                      id={`admin-post-${p.id}`}
+                      class={`tm-admin-post-row flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2${p.id === locateId ? " is-located" : ""}`}
+                    >
                       <div class="flex min-w-0 flex-col">
                         <a href={`/post/${p.id}`} class="truncate font-medium">
                           {label}
@@ -299,6 +318,7 @@ pages.get("/admin", async (c) => {
                         <span class="text-sm opacity-60">
                           {formatDateTime(p.created_at)}
                           {p.media.length ? ` · ${p.media.length} 张图片` : ""}
+                          {p.visibility === "private" ? " · 仅自己可见" : ""}
                         </span>
                       </div>
                       <div class="flex flex-wrap gap-1">
@@ -444,6 +464,16 @@ pages.get("/admin/data", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const stats = await getStorageStats(c.env);
+  const tokenRows = await c.env.DB.prepare(
+    "SELECT id, name, scopes, created_at, last_used_at, revoked_at FROM api_tokens ORDER BY created_at DESC",
+  ).all<{
+    id: string;
+    name: string;
+    scopes: string;
+    created_at: number;
+    last_used_at: number | null;
+    revoked_at: number | null;
+  }>();
   const fmtBytes = (n: number) =>
     n >= 1024 * 1024 * 1024
       ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
@@ -460,21 +490,90 @@ pages.get("/admin/data", async (c) => {
         <section class="card mb-4 border border-base-300 bg-base-100" aria-label="存储统计">
           <div class="card-body">
             <h2 class="card-title text-lg">存储统计</h2>
-            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+            <dl class="grid grid-cols-3 gap-x-4 gap-y-2 text-sm">
               <div><dt class="opacity-60">动态总数</dt><dd class="text-base font-semibold" id="stat-posts">{stats.postCount}</dd></div>
               <div><dt class="opacity-60">图片总数</dt><dd class="text-base font-semibold" id="stat-images">{stats.imageCount}</dd></div>
               <div><dt class="opacity-60">总占用</dt><dd class="text-base font-semibold" id="stat-total">{fmtBytes(stats.totalBytes)}</dd></div>
-              <div><dt class="opacity-60">缩略图 thumb</dt><dd id="stat-thumb">{fmtBytes(stats.thumbBytes)}</dd></div>
-              <div><dt class="opacity-60">高清图 display</dt><dd id="stat-display">{fmtBytes(stats.displayBytes)}</dd></div>
-              <div><dt class="opacity-60">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
-              <div><dt class="opacity-60">封面</dt><dd id="stat-cover">{fmtBytes(stats.coverBytes)}</dd></div>
-              <div><dt class="opacity-60">头像</dt><dd id="stat-avatar">{fmtBytes(stats.avatarBytes)}</dd></div>
-              <div><dt class="opacity-60">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
-              <div><dt class="opacity-60">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
-              <div><dt class="opacity-60">删除中图片</dt><dd id="stat-deleting">{stats.deletingMedia}</dd></div>
-              <div><dt class="opacity-60">清理失败</dt><dd id="stat-failed">{stats.failedMedia}</dd></div>
             </dl>
-            <p class="text-sm opacity-60">按 D1 图片元数据汇总，与 R2 控制台实际用量可能略有偏差（暂存与待清理对象等）。删除动态后图片先隐藏、再由维护任务异步清理。</p>
+            <details class="mt-3">
+              <summary class="min-h-11 cursor-pointer py-2 font-semibold">详细信息</summary>
+              <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+                <div><dt class="opacity-60">缩略图 thumb</dt><dd id="stat-thumb">{fmtBytes(stats.thumbBytes)}</dd></div>
+                <div><dt class="opacity-60">高清图 display</dt><dd id="stat-display">{fmtBytes(stats.displayBytes)}</dd></div>
+                <div><dt class="opacity-60">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
+                <div><dt class="opacity-60">封面</dt><dd id="stat-cover">{fmtBytes(stats.coverBytes)}</dd></div>
+                <div><dt class="opacity-60">头像</dt><dd id="stat-avatar">{fmtBytes(stats.avatarBytes)}</dd></div>
+                <div><dt class="opacity-60">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
+                <div><dt class="opacity-60">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
+                <div><dt class="opacity-60">删除中图片</dt><dd id="stat-deleting">{stats.deletingMedia}</dd></div>
+                <div><dt class="opacity-60">清理失败</dt><dd id="stat-failed">{stats.failedMedia}</dd></div>
+              </dl>
+              <p class="mt-2 text-sm opacity-60">按 D1 图片元数据汇总（含仅自己可见动态），与 R2 控制台实际用量可能略有偏差。首页信息区统计只算公开动态。删除动态后图片先隐藏、再由维护任务异步清理。</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="card mt-4 border border-base-300 bg-base-100" aria-label="API Token">
+          <div class="card-body">
+            <h2 class="card-title text-lg">API Token</h2>
+            <p class="text-sm opacity-60">
+              供 Scripting 手机客户端等通过后台 API 发布、修改动态。Token 与管理员密码相互独立，生成后只显示一次，请立即复制保存；吊销后立即失效，不影响网页登录。
+            </p>
+            <form id="token-form" class="flex flex-wrap items-end gap-2">
+              <div class="min-w-40 flex-1">
+                <label class="label" for="token-name">
+                  <span class="label-text font-semibold">名称</span>
+                </label>
+                <input id="token-name" name="name" maxlength={60} required placeholder="如：我的 iPhone" class="input input-bordered w-full" />
+              </div>
+              <label class="label cursor-pointer gap-2">
+                <input type="checkbox" class="checkbox" id="token-scope-read" checked />
+                <span class="label-text">读取</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="checkbox" class="checkbox" id="token-scope-write" checked />
+                <span class="label-text">发布/修改</span>
+              </label>
+              <label class="label cursor-pointer gap-2">
+                <input type="checkbox" class="checkbox" id="token-scope-delete" checked />
+                <span class="label-text">删除</span>
+              </label>
+              <button type="submit" class="btn btn-primary min-h-11" id="token-create">
+                生成 Token
+              </button>
+            </form>
+            <p class="tm-alert tm-alert-info" id="token-created" role="status" hidden></p>
+            <p class="min-h-6 text-error" id="token-error" role="alert"></p>
+            {tokenRows.results.length === 0 ? (
+              <p class="opacity-60">还没有 Token。</p>
+            ) : (
+              <ul class="divide-y divide-base-300" id="token-list">
+                {tokenRows.results.map((t) => (
+                  <li class="tm-token-row">
+                    <div class="flex min-w-0 flex-col">
+                      <span class="font-medium">
+                        {t.name}
+                        {t.revoked_at ? <span class="opacity-60">（已吊销）</span> : null}
+                      </span>
+                      <span class="text-sm opacity-60">
+                        权限 {t.scopes} · 创建于 {formatDateTime(t.created_at)}
+                        {t.last_used_at ? ` · 最近使用 ${formatDateTime(t.last_used_at)}` : " · 未使用"}
+                      </span>
+                    </div>
+                    {!t.revoked_at ? (
+                      <span class="ml-auto flex gap-1">
+                        <button type="button" class="btn btn-ghost btn-sm min-h-11" data-rotate-token={t.id} data-token-name={t.name}>
+                          轮换
+                        </button>
+                        <button type="button" class="btn btn-ghost btn-sm min-h-11 text-error" data-revoke-token={t.id} data-token-name={t.name}>
+                          吊销
+                        </button>
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </section>
 
@@ -537,6 +636,7 @@ interface EditorInitial {
   post: {
     id: string;
     content: string;
+    visibility: string;
     /** Epoch ms; the editor prefills the 动态日期 input from this. */
     created_at: number;
     media: { id: string; url: string; display_size: number | null; thumb_size: number | null }[];
@@ -589,6 +689,20 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
             <p class="mt-1 text-sm opacity-70" id="editor-date-hint">
               补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。
             </p>
+          </div>
+
+          <div>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3" for="editor-private">
+              <input
+                id="editor-private"
+                name="visibility_private"
+                type="checkbox"
+                class="toggle"
+                checked={initial.post?.visibility === "private"}
+              />
+              <span class="font-semibold">仅自己可见</span>
+              <span class="text-sm opacity-70">开启后访客看不到这篇动态，只有你登录后能看到。</span>
+            </label>
           </div>
 
           <div class="tm-write">
@@ -676,8 +790,8 @@ pages.get("/admin/new", async (c) => {
 pages.get("/admin/posts/:id/edit", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
-  const post = await getPost(c.env, c.req.param("id"));
-  if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
+  const post = await getPost(c.env, c.req.param("id"), true);
+  if (!post) return c.html(<NotFoundPage settings={settings} isAdmin />, 404);
   return c.html(
     <EditorPage
       settings={settings}
@@ -686,6 +800,7 @@ pages.get("/admin/posts/:id/edit", async (c) => {
         post: {
           id: post.id,
           content: post.content,
+          visibility: post.visibility,
           created_at: post.created_at,
           media: post.media.map((m) => {
             const resolved = resolveVersions(m);

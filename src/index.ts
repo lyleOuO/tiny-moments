@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { api } from "./routes/api";
+import { api, apiV1 } from "./routes/api";
 import { pages } from "./routes/pages";
 import { getSettings, runCleanup } from "./services/store";
 import type { Env } from "./types";
@@ -37,6 +37,7 @@ app.use("*", async (c, next) => {
   c.res.headers.set("permissions-policy", "camera=(self), microphone=(), geolocation=()");
 });
 
+app.route("/api/v1", apiV1);
 app.route("/api", api);
 app.route("/", pages);
 

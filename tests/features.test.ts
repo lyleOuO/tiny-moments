@@ -53,6 +53,7 @@ function postRow(partial: Partial<PostWithMedia>): PostWithMedia {
     created_at: Date.UTC(2026, 11, 28, 4, 0),
     updated_at: Date.UTC(2026, 11, 28, 5, 0),
     deleted_at: null,
+    visibility: "public",
     publish_idempotency_key: "secret-ish-key",
     publish_request_hash: "abc123",
     media: [mediaRow({})],
@@ -88,8 +89,8 @@ describe("parsePostDate (backdated 动态日期)", () => {
   });
 });
 
-describe("share-card text helpers", () => {
-  it("og title source is the first body line, markdown stripped", () => {
+describe("excerpt text helpers", () => {
+  it("title source is the first body line, markdown stripped", () => {
     expect(firstLineExcerpt("\n\n# 标题行 **加粗**\n正文")).toBe("标题行 加粗");
     expect(firstLineExcerpt("")).toBe("");
     expect(firstLineExcerpt("![图](/media/x)")).toBe("");
@@ -101,49 +102,41 @@ describe("share-card text helpers", () => {
   });
 });
 
-describe("share card rendering (Layout)", () => {
-  it("escapes attribute values and emits OG + Twitter + theme-color", async () => {
+describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
+  it("emits only title/description/theme-color, no OG/Twitter/canonical", async () => {
     const html = await Layout({
-      settings: { ...settings, site_name: 'A"B<C>&D' },
+      settings,
       kind: "public",
-      meta: {
-        title: 'T"x',
-        description: "D<esc>",
-        canonical: "https://example.com/post/p1",
-        ogTitle: '首行 "引号" <标签> & 符号',
-        ogDescription: "摘要",
-        ogType: "article",
-        ogImage: "https://example.com/media/m1/display",
-        publishedTime: "2026-12-28T04:00:00.000Z",
-      },
+      meta: { title: "Tiny Moments", description: "祝你好运" },
       children: "x",
     }).toString();
-    expect(html).toContain('property="og:title" content="首行 &quot;引号&quot; &lt;标签&gt; &amp; 符号"');
-    expect(html).toContain('property="og:type" content="article"');
-    expect(html).toContain('property="article:published_time" content="2026-12-28T04:00:00.000Z"');
-    expect(html).toContain('name="twitter:card" content="summary_large_image"');
-    expect(html).toContain('rel="canonical" href="https://example.com/post/p1"');
+    expect(html).toContain("<title>Tiny Moments</title>");
+    expect(html).toContain('name="description" content="祝你好运"');
     expect(html).toContain('name="theme-color" media="(prefers-color-scheme: dark)"');
-    expect(html).not.toContain('content="首行 "引号"');
+    expect(html).not.toContain("og:");
+    expect(html).not.toContain("twitter:");
+    expect(html).not.toContain('rel="canonical"');
+    expect(html).not.toContain("生成长图");
   });
-  it("no image -> summary card, no og:image; admin -> noindex, no OG", async () => {
-    const home = await Layout({
-      settings,
-      kind: "public",
-      meta: { title: "Tiny Moments", description: "祝你好运", canonical: "https://example.com/" },
-      children: "x",
+  it("footer shows driven-by line and 登录, 管理后台 when signed in", async () => {
+    const anon = await Layout({
+      settings, kind: "public",
+      meta: { title: "T", description: "D" }, children: "x",
     }).toString();
-    expect(home).toContain('name="twitter:card" content="summary"');
-    expect(home).not.toContain("og:image");
+    expect(anon).toContain("由 Cloudflare 与 Muse 驱动");
+    expect(anon).toContain('href="/login"');
     const admin = await Layout({
-      settings,
-      kind: "admin",
-      meta: { title: "管理后台", description: "管理后台", ogImage: "https://example.com/x.webp" },
-      children: "x",
+      settings, kind: "public", isAdmin: true,
+      meta: { title: "T", description: "D" }, children: "x",
     }).toString();
-    expect(admin).toContain('name="robots" content="noindex, nofollow"');
-    expect(admin).not.toContain("og:");
-    expect(admin).not.toContain("twitter:");
+    expect(admin).toContain('href="/admin"');
+    expect(admin).toContain("管理后台");
+    const login = await Layout({
+      settings, kind: "login",
+      meta: { title: "登录", description: "登录" }, children: "x",
+    }).toString();
+    expect(login).toContain("由 Cloudflare 与 Muse 驱动");
+    expect(login).toContain('name="robots" content="noindex, nofollow"');
   });
 });
 
@@ -171,8 +164,8 @@ describe("data export builders", () => {
     expect(post.url).toBe("https://example.com/post/p1");
     expect(post.created_at).toBe("2026-12-28T04:00:00.000Z");
     expect(post.images[0]).toMatchObject({
-      thumb_url: "https://example.com/media/m1/thumb",
-      display_url: "https://example.com/media/m1/display",
+      thumb_url: expect.stringContaining("https://example.com/media/m1/thumb"),
+      display_url: expect.stringContaining("https://example.com/media/m1/display"),
       thumb_key: "moments/2026/12/m1/thumb.webp",
       display_key: "moments/2026/12/m1/display.webp",
       width: 1920,
@@ -222,6 +215,7 @@ describe("legacy local draft compatibility", () => {
     const draft = loadDraft("k", { storage, now: 2000 });
     expect(draft).toEqual({
       content: "正文",
+      visibilityPrivate: false,
       postDate: "2019-05-01T10:00",
       mediaIds: ["m1"],
       savedAt: 1000,

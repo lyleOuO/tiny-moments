@@ -105,6 +105,36 @@ function parseJpegDimensions(b: Uint8Array): ImageDimensions | null {
   return null;
 }
 
+/**
+ * True when a JPEG carries an EXIF APP1 segment (PRD v1.5 11.6: API
+ * uploads must arrive EXIF/GPS-free; the client re-encodes from a decoded
+ * bitmap, so any EXIF segment means an unprocessed original — reject).
+ */
+export function jpegHasExif(b: Uint8Array): boolean {
+  let offset = 2;
+  while (offset + 4 <= b.length) {
+    if (b[offset] !== 0xff) return false;
+    let marker = b[offset + 1];
+    while (marker === 0xff && offset + 2 < b.length) {
+      offset++;
+      marker = b[offset + 1];
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      if (marker === 0xd9) return false;
+      offset += 2;
+      continue;
+    }
+    const segmentLength = u16be(b, offset + 2);
+    if (segmentLength < 2) return false;
+    if (marker === 0xe1 && offset + 10 <= b.length && ascii(b, offset + 4, 4) === "Exif") {
+      return true;
+    }
+    if (marker === 0xda) return false; // SOS: metadata segments are over
+    offset += 2 + segmentLength;
+  }
+  return false;
+}
+
 function parseWebpDimensions(b: Uint8Array): ImageDimensions | null {
   // RIFF header (12) then the first chunk: FourCC (4) + size (4 LE).
   if (b.length < 21) return null;
@@ -163,7 +193,7 @@ export interface ValidatedVersion {
 }
 
 export interface ValidatedDualImage {
-  format: "webp";
+  format: "webp" | "jpeg";
   display: ValidatedVersion;
   thumb: ValidatedVersion;
 }
@@ -178,6 +208,7 @@ function validateVersion(
   maxBytes: number,
   maxLongest: number,
   maxPixels: number,
+  expectedKind: "webp" | "jpeg" = "webp",
 ): { ok: true; version: ValidatedVersion } | { ok: false; status: number; code: string; message: string } {
   const { bytes } = input;
   if (bytes.byteLength === 0) {
@@ -192,14 +223,24 @@ function validateVersion(
     };
   }
   const detected = detectImageType(bytes);
-  if (!detected || detected.kind !== "webp") {
-    // Upload contract (PRD v1.3 10.4/11): stored versions are WebP only.
-    // JPEG/PNG originals, SVG, executables and disguised files land here.
+  if (!detected || detected.kind !== expectedKind) {
+    // Upload contract: web uploads store WebP only (PRD 10.4); the
+    // backend API accepts JPEG only (PRD v1.5 11.6, Scripting cannot
+    // encode WebP). PNG originals, SVG, executables land here.
+    const want = expectedKind === "webp" ? "WebP" : "JPEG";
     return {
       ok: false,
       status: 415,
       code: "unsupported_type",
-      message: `${label}不是有效的 WebP 图片，已拒绝（只保存 WebP 双版本）。`,
+      message: `${label}不是有效的 ${want} 图片，已拒绝。`,
+    };
+  }
+  if (expectedKind === "jpeg" && jpegHasExif(bytes)) {
+    return {
+      ok: false,
+      status: 415,
+      code: "exif_not_allowed",
+      message: `${label}仍带有 EXIF 信息，已拒绝（请经客户端压缩后上传）。`,
     };
   }
   if (input.declaredMime && input.declaredMime !== detected.mimeType) {
@@ -211,7 +252,8 @@ function validateVersion(
     };
   }
   const ext = input.fileName?.split(".").pop()?.toLowerCase();
-  if (ext && ext !== detected.extension) {
+  const extOk = ext === detected.extension || (detected.kind === "jpeg" && ext === "jpeg");
+  if (ext && !extOk) {
     return {
       ok: false,
       status: 415,
@@ -265,6 +307,7 @@ export function validateDualImage(
     thumbWidth?: number;
     thumbHeight?: number;
   },
+  expectedFormat: "webp" | "jpeg" = "webp",
 ): DualValidation {
   const display = validateVersion(
     displayInput,
@@ -272,6 +315,7 @@ export function validateDualImage(
     limits.displayMaxBytes,
     DISPLAY_MAX_LONGEST,
     DISPLAY_MAX_PIXELS,
+    expectedFormat,
   );
   if (!display.ok) return display;
   const thumb = validateVersion(
@@ -280,6 +324,7 @@ export function validateDualImage(
     limits.thumbMaxBytes,
     THUMB_MAX_LONGEST,
     THUMB_MAX_PIXELS,
+    expectedFormat,
   );
   if (!thumb.ok) return thumb;
 
@@ -293,7 +338,7 @@ export function validateDualImage(
       message: "缩略图与高清图格式不一致。",
     };
   }
-  const format = "webp" as const;
+  const format = expectedFormat;
   if (declared?.format && declared.format !== format) {
     return { ok: false, status: 400, code: "format_mismatch", message: "上报格式与实际格式不一致。" };
   }

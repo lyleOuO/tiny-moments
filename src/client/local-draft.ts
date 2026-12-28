@@ -13,6 +13,8 @@
 
 export interface DraftData {
   content: string;
+  /** 仅自己可见开关 (PRD v1.5 4.7); legacy drafts default to false. */
+  visibilityPrivate?: boolean;
   /** datetime-local value for the backdated 动态日期, or null. */
   postDate: string | null;
   /** Ordered ids of already-uploaded (ready) media. */
@@ -98,6 +100,7 @@ export function loadDraft(
     // it is simply ignored.
     return {
       content: typeof parsed.content === "string" ? parsed.content : "",
+      visibilityPrivate: parsed.visibilityPrivate === true,
       postDate:
         typeof parsed.postDate === "string" && parsed.postDate
           ? parsed.postDate
@@ -128,6 +131,7 @@ export function saveDraft(
   if (!storage) return false;
   const payload: DraftData = {
     content: data.content ?? "",
+    visibilityPrivate: data.visibilityPrivate === true,
     postDate: data.postDate ?? null,
     mediaIds: [...(data.mediaIds ?? [])],
     savedAt: typeof data.savedAt === "number" ? data.savedAt : now,
@@ -157,6 +161,7 @@ export function clearDraft(
 /** True when a draft holds anything worth offering to restore. */
 export function draftHasContent(draft: DraftData | null): boolean {
   return Boolean(
-    draft && (draft.content.trim() || draft.mediaIds.length > 0),
+    draft &&
+      (draft.content.trim() || draft.mediaIds.length > 0 || draft.visibilityPrivate),
   );
 }

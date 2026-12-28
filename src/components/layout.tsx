@@ -6,14 +6,6 @@ import type { SiteSettings } from "../types";
 export interface PageMeta {
   title: string;
   description: string;
-  canonical?: string;
-  /** Share-card fields; default to title/description when omitted. */
-  ogTitle?: string;
-  ogDescription?: string;
-  ogImage?: string;
-  ogType?: string;
-  /** ISO timestamp for article:published_time (detail pages). */
-  publishedTime?: string;
   /** Admin / login / 404 pages: keep them out of search indexes. */
   noindex?: boolean;
 }
@@ -39,6 +31,8 @@ export function Layout(props: {
   kind: PageKind;
   /** The home page passes false: the cover/profile block replaces the header. */
   showHeader?: boolean;
+  /** Footer entry switches 登录/管理后台 by session (PRD v1.5 4.8). */
+  isAdmin?: boolean;
   children: Child;
 }) {
   const { settings, meta, kind } = props;
@@ -63,29 +57,6 @@ export function Layout(props: {
         {meta.noindex || kind !== "public" ? (
           <meta name="robots" content="noindex, nofollow" />
         ) : null}
-        {meta.canonical ? <link rel="canonical" href={meta.canonical} /> : null}
-        {kind === "public" ? (
-          <>
-            {/* Share card (Open Graph + Twitter). Attribute values are
-                escaped by JSX; admin/login pages emit no OG at all. */}
-            <meta property="og:site_name" content={settings.site_name} />
-            <meta property="og:title" content={meta.ogTitle ?? meta.title} />
-            <meta property="og:description" content={meta.ogDescription ?? meta.description} />
-            <meta property="og:type" content={meta.ogType ?? "website"} />
-            {meta.canonical ? <meta property="og:url" content={meta.canonical} /> : null}
-            {meta.ogImage ? <meta property="og:image" content={meta.ogImage} /> : null}
-            {meta.publishedTime ? (
-              <meta property="article:published_time" content={meta.publishedTime} />
-            ) : null}
-            <meta
-              name="twitter:card"
-              content={meta.ogImage ? "summary_large_image" : "summary"}
-            />
-            <meta name="twitter:title" content={meta.ogTitle ?? meta.title} />
-            <meta name="twitter:description" content={meta.ogDescription ?? meta.description} />
-            {meta.ogImage ? <meta name="twitter:image" content={meta.ogImage} /> : null}
-          </>
-        ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
         {kind === "public" ? (
           <noscript>
@@ -95,7 +66,7 @@ export function Layout(props: {
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
       <body>
-        {showHeader ? (
+        {showHeader && kind === "public" ? (
           <header class={`${shell} tm-header`}>
             <a href="/" class="tm-site-name">
               {settings.site_name}
@@ -107,14 +78,26 @@ export function Layout(props: {
         ) : null}
         <main class={`${shell} tm-main`}>{props.children}</main>
         <footer class={`${shell} tm-footer`}>
-          <span>{settings.site_name} · 记录日常的小瞬间</span>
+          <span>由 Cloudflare 与 Muse 驱动</span>
+          {kind === "public" ? (
+            <>
+              <span aria-hidden="true">·</span>
+              {props.isAdmin ? (
+                <a class="tm-footer-link" href="/admin">
+                  管理后台
+                </a>
+              ) : (
+                <a class="tm-footer-link" href="/login">
+                  登录
+                </a>
+              )}
+            </>
+          ) : null}
         </footer>
         {kind === "public" ? (
           <>
-            {/* Lazy chunk URLs for app.ts (lightbox on first image click,
-                share long image on first 生成长图 click); neither chunk
-                is referenced by the first-screen HTML. Site identity
-                rides along for the long-image header. */}
+            {/* Lazy chunk URLs for app.ts (lightbox on first image
+                click); not referenced by the first-screen HTML. */}
             <script
               type="application/json"
               id="tm-assets"
@@ -122,9 +105,6 @@ export function Layout(props: {
                 __html: jsonForHtml({
                   lightboxJs: ASSETS.lightboxJs,
                   lightboxCss: ASSETS.lightboxCss,
-                  shareJs: ASSETS.shareJs,
-                  siteName: settings.site_name,
-                  avatarUrl: settings.avatar?.url ?? null,
                   siteTimezone: settings.site_timezone,
                 }),
               }}
@@ -160,11 +140,12 @@ export function Layout(props: {
   );
 }
 
-export function NotFoundPage(props: { settings: SiteSettings }) {
+export function NotFoundPage(props: { settings: SiteSettings; isAdmin?: boolean }) {
   return (
     <Layout
       settings={props.settings}
       kind="public"
+      isAdmin={props.isAdmin}
       meta={{
         title: `页面不存在 · ${props.settings.site_name}`,
         description: "这个页面不存在或已被删除。",

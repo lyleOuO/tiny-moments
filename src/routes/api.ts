@@ -13,11 +13,13 @@ import {
   newSessionToken,
   parsePostDate,
   sha256Hex,
+  timingSafeHexEqual,
   verifyAdminPassword,
 } from "../lib/util";
 import {
   clearedSessionCookie,
   csrfGuard,
+  isAdmin,
   readCookie,
   requireAdminApi,
   sessionCookie,
@@ -27,6 +29,7 @@ import {
   deleteR2OrQueue,
   getPost,
   getSettings,
+  getSiteStats,
   getStorageStats,
   listPosts,
   markMediaDeleting,
@@ -43,6 +46,7 @@ import {
   maxDisplayBytes,
   maxThumbBytes,
   sessionTtlMs,
+  type ApiTokenRow,
   type Env,
   type MediaRow,
   type PendingUploadRow,
@@ -72,6 +76,10 @@ interface PostInput {
   idempotencyKey: string | null;
   /** Explicit backdated 动态日期 (epoch ms), or null = now / keep existing. */
   postDate: number | null;
+  /** 'public' | 'private' (PRD v1.5 4.7); omitted = public on create,
+   * keep existing on edit. */
+  visibility: "public" | "private";
+  visibilityProvided: boolean;
 }
 
 function parseMediaIds(body: Record<string, unknown>): string[] | null {
@@ -116,8 +124,17 @@ function validatePostInput(
   const keyRaw = c.req.header("idempotency-key") ?? body.idempotency_key;
   const idempotencyKey =
     typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128 ? keyRaw.trim() : null;
-  const parsedDate = parsePostDate(body.post_date);
+  // API v1 accepts created_at as the backdate field name too (11.4).
+  const parsedDate = parsePostDate(body.post_date ?? body.created_at);
   if (!parsedDate.ok) return { error: parsedDate.error };
+  const visibilityRaw = body.visibility;
+  if (
+    visibilityRaw !== undefined &&
+    visibilityRaw !== "public" &&
+    visibilityRaw !== "private"
+  ) {
+    return { error: "可见性只能是 public 或 private。" };
+  }
   return {
     title,
     titleProvided: titleRaw !== undefined,
@@ -125,6 +142,8 @@ function validatePostInput(
     mediaIds,
     idempotencyKey,
     postDate: parsedDate.ts,
+    visibility: visibilityRaw === "private" ? "private" : "public",
+    visibilityProvided: visibilityRaw !== undefined,
   };
 }
 
@@ -139,6 +158,7 @@ async function requestHash(input: PostInput): Promise<string> {
       content: input.content,
       media_ids: input.mediaIds,
       post_date: input.postDate,
+      visibility: input.visibility,
     }),
   );
 }
@@ -154,8 +174,21 @@ async function legacyRequestHash(input: PostInput): Promise<string> {
 async function hashMatches(input: PostInput, stored: string | null): Promise<boolean> {
   if (!stored) return true;
   if (stored === (await requestHash(input))) return true;
-  // Legacy hashes predate post_date; only honour them for undated posts.
-  return input.postDate === null && stored === (await legacyRequestHash(input));
+  // Legacy hashes predate post_date/visibility; only honour them for
+  // undated public posts (the only shape they could have described).
+  if (input.postDate === null && input.visibility === "public") {
+    if (stored === (await legacyRequestHash(input))) return true;
+    const noVisibility = await sha256Hex(
+      JSON.stringify({
+        title: input.title,
+        content: input.content,
+        media_ids: input.mediaIds,
+        post_date: null,
+      }),
+    );
+    return stored === noVisibility;
+  }
+  return false;
 }
 
 /**
@@ -310,24 +343,34 @@ api.get("/auth/me", requireAdminApi, (c) => ok(c, { admin: true }));
 
 // ---------------------------------------------------------------- posts
 
-api.get("/posts", async (c) => {
+async function handleListPosts(c: AppContext, includePrivate: boolean): Promise<Response> {
   const cursor = c.req.query("cursor") ?? null;
   if (cursor && !decodeCursor(cursor)) return fail(c, 400, "invalid_cursor", "分页游标无效。");
   const requested = Number(c.req.query("limit") ?? "10");
   const limit = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.floor(requested))) : 10;
-  const { posts, nextCursor } = await listPosts(c.env, cursor, limit);
+  const { posts, nextCursor } = await listPosts(c.env, cursor, limit, includePrivate);
   return ok(c, { posts: posts.map(serializePost), next_cursor: nextCursor });
-});
+}
+
+api.get("/posts", async (c) => handleListPosts(c, await isAdmin(c)));
 
 api.get("/posts/:id", async (c) => {
-  const post = await getPost(c.env, c.req.param("id"));
+  const post = await getPost(c.env, c.req.param("id"), await isAdmin(c));
   if (!post) return fail(c, 404, "not_found", "动态不存在。");
   return ok(c, serializePost(post));
 });
 
-api.post("/posts", requireAdminApi, async (c) => {
+async function handleCreatePost(
+  c: AppContext,
+  opts: { requireIdempotencyKey?: boolean; wrapPost?: boolean } = {},
+): Promise<Response> {
   const input = validatePostInput(c, await readJson(c));
-  if ("error" in input) return fail(c, 400, "invalid_input", input.error);
+  if ("error" in input) return fail(c, 422, "invalid_input", input.error);
+  if (opts.requireIdempotencyKey && !input.idempotencyKey) {
+    return fail(c, 400, "idempotency_key_required", "发布必须携带幂等键（idempotency_key）。");
+  }
+  const wrap = (post: ReturnType<typeof serializePost>) =>
+    opts.wrapPost ? { post } : post;
   const hash = await requestHash(input);
 
   // Publish idempotency: same key + same body returns the same post.
@@ -341,8 +384,8 @@ api.post("/posts", requireAdminApi, async (c) => {
       if (!(await hashMatches(input, existing.publish_request_hash))) {
         return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
       }
-      const post = await getPost(c.env, existing.id);
-      if (post) return ok(c, serializePost(post), 201);
+      const post = await getPost(c.env, existing.id, true);
+      if (post) return ok(c, wrap(serializePost(post)), 201);
       return ok(c, { id: existing.id, url: `/post/${existing.id}`, deleted: true }, 201);
     }
   }
@@ -355,10 +398,19 @@ api.post("/posts", requireAdminApi, async (c) => {
   const createdAt = input.postDate ?? now;
   const statements = [
     c.env.DB.prepare(
-      `INSERT INTO posts (id, title, content, created_at, updated_at,
+      `INSERT INTO posts (id, title, content, created_at, updated_at, visibility,
                           publish_idempotency_key, publish_request_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(postId, input.title, input.content, createdAt, now, input.idempotencyKey, hash),
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      postId,
+      input.title,
+      input.content,
+      createdAt,
+      now,
+      input.visibility,
+      input.idempotencyKey,
+      hash,
+    ),
     ...input.mediaIds.flatMap((id, index) => {
       const row = resolved.pending.get(id)!;
       return [
@@ -381,23 +433,28 @@ api.post("/posts", requireAdminApi, async (c) => {
         if (!(await hashMatches(input, winner.publish_request_hash))) {
           return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
         }
-        const post = await getPost(c.env, winner.id);
-        if (post) return ok(c, serializePost(post), 201);
+        const post = await getPost(c.env, winner.id, true);
+        if (post) return ok(c, wrap(serializePost(post)), 201);
       }
     }
     console.error("Failed to create post", { error: String(error) });
     return fail(c, 500, "db_error", "发布失败，内容未保存，请重试。");
   }
-  const post = await getPost(c.env, postId);
-  return ok(c, serializePost(post!), 201);
-});
+  const post = await getPost(c.env, postId, true);
+  return ok(c, wrap(serializePost(post!)), 201);
+}
 
-api.put("/posts/:id", requireAdminApi, async (c) => {
-  const postId = c.req.param("id");
-  const existing = await getPost(c.env, postId);
+api.post("/posts", requireAdminApi, (c) => handleCreatePost(c));
+
+async function handleUpdatePost(
+  c: AppContext,
+  opts: { wrapPost?: boolean } = {},
+): Promise<Response> {
+  const postId = c.req.param("id") ?? "";
+  const existing = await getPost(c.env, postId, true);
   if (!existing) return fail(c, 404, "not_found", "动态不存在。");
   const input = validatePostInput(c, await readJson(c));
-  if ("error" in input) return fail(c, 400, "invalid_input", input.error);
+  if ("error" in input) return fail(c, 422, "invalid_input", input.error);
 
   const resolved = await resolvePublishMedia(c.env, input.mediaIds, postId);
   if ("error" in resolved) return fail(c, 400, "upload_expired", resolved.error);
@@ -407,7 +464,7 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
   const now = Date.now();
   const statements = [
     c.env.DB.prepare(
-      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ? WHERE id = ?",
+      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ? WHERE id = ?",
     ).bind(
       input.titleProvided ? input.title : existing.title,
       input.content,
@@ -415,8 +472,19 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
       // the picker never silently moves a post to "now".
       input.postDate ?? existing.created_at,
       now,
+      input.visibilityProvided ? input.visibility : existing.visibility,
       postId,
     ),
+    // Flipping visibility bumps media version stamps so image URLs
+    // change and stale public copies are no longer canonical.
+    ...(input.visibilityProvided && input.visibility !== existing.visibility
+      ? [
+          c.env.DB.prepare("UPDATE media SET updated_at = ? WHERE post_id = ?").bind(
+            now,
+            postId,
+          ),
+        ]
+      : []),
     // Removed media hide immediately via status; R2 cleanup is async (10.7).
     ...removed.map((m) =>
       c.env.DB.prepare(
@@ -446,12 +514,15 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
     console.error("Failed to update post", { error: String(error) });
     return fail(c, 500, "db_error", "保存失败，修改未生效，请重试。");
   }
-  const post = await getPost(c.env, postId);
-  return ok(c, serializePost(post!));
-});
+  const post = await getPost(c.env, postId, true);
+  const serialized = serializePost(post!);
+  return ok(c, opts.wrapPost ? { post: serialized } : serialized);
+}
 
-api.delete("/posts/:id", requireAdminApi, async (c) => {
-  const postId = c.req.param("id");
+api.put("/posts/:id", requireAdminApi, (c) => handleUpdatePost(c));
+
+async function handleDeletePost(c: AppContext): Promise<Response> {
+  const postId = c.req.param("id") ?? "";
   const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
     .bind(postId)
     .first<PostRow>();
@@ -477,7 +548,9 @@ api.delete("/posts/:id", requireAdminApi, async (c) => {
   ]);
   // Hidden immediately; R2 objects are removed by the maintenance pass.
   return ok(c, { deleted: true, id: post.id });
-});
+}
+
+api.delete("/posts/:id", requireAdminApi, (c) => handleDeletePost(c));
 
 // ---------------------------------------------------------------- media
 
@@ -512,7 +585,11 @@ function uploadResult(row: {
  * the whole image and cleans up whichever object was written. The media
  * lands in staging (pending -> ready) until publish references its id.
  */
-api.post("/upload", requireAdminApi, async (c) => {
+async function handleUploadMedia(
+  c: AppContext,
+  format: "webp" | "jpeg",
+  opts: { requireIdempotencyKey?: boolean; wrapMedia?: boolean } = {},
+): Promise<Response> {
   const displayLimit = maxDisplayBytes(c.env);
   const thumbLimit = maxThumbBytes(c.env);
   const contentLength = Number(c.req.header("content-length") ?? "0");
@@ -547,6 +624,12 @@ api.post("/upload", requireAdminApi, async (c) => {
     return fail(c, 400, "invalid_input", "图片元数据格式不正确。");
   }
   const keyRaw = c.req.header("idempotency-key") ?? form.get("idempotency_key");
+  if (
+    opts.requireIdempotencyKey &&
+    !(typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128)
+  ) {
+    return fail(c, 400, "idempotency_key_required", "上传必须携带幂等键（idempotency_key）。");
+  }
   const idempotencyKey =
     typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128
       ? keyRaw.trim()
@@ -595,7 +678,7 @@ api.post("/upload", requireAdminApi, async (c) => {
     if (prior.status === "deleting" || prior.status === "deleted" || prior.status === "failed") {
       return fail(c, 409, "media_gone", "该图片已被删除，请重新选择上传。");
     }
-    return ok(c, uploadResult(prior), 201);
+    return ok(c, opts.wrapMedia ? { media: uploadResult(prior) } : uploadResult(prior), 201);
   }
 
   const validation = validateDualImage(
@@ -603,24 +686,27 @@ api.post("/upload", requireAdminApi, async (c) => {
     { bytes: thumbBytes, declaredMime: thumbFile.type, fileName: thumbFile.name },
     { displayMaxBytes: displayLimit, thumbMaxBytes: thumbLimit },
     declared,
+    format,
   );
   if (!validation.ok) {
     return fail(c, validation.status, validation.code, validation.message);
   }
-  const { format, display, thumb } = validation.image;
+  const { display, thumb } = validation.image;
   const imageId = newId();
   const nowDate = new Date();
-  const displayKey = dualVersionKey(nowDate, imageId, "display", "webp");
-  const thumbKey = dualVersionKey(nowDate, imageId, "thumb", "webp");
+  const ext = format === "jpeg" ? "jpg" : "webp";
+  const mime = format === "jpeg" ? "image/jpeg" : "image/webp";
+  const displayKey = dualVersionKey(nowDate, imageId, "display", ext);
+  const thumbKey = dualVersionKey(nowDate, imageId, "thumb", ext);
   const now = Date.now();
   const written: string[] = [];
   try {
     await c.env.MEDIA.put(displayKey, displayBytes, {
-      httpMetadata: { contentType: "image/webp" },
+      httpMetadata: { contentType: mime },
     });
     written.push(displayKey);
     await c.env.MEDIA.put(thumbKey, thumbBytes, {
-      httpMetadata: { contentType: "image/webp" },
+      httpMetadata: { contentType: mime },
     });
     written.push(thumbKey);
     await c.env.DB.prepare(
@@ -628,11 +714,12 @@ api.post("/upload", requireAdminApi, async (c) => {
                                     thumb_key, display_key, format, width, height,
                                     thumb_width, thumb_height, display_size, thumb_size,
                                     status, upload_idempotency_key, upload_fingerprint, updated_at)
-       VALUES (?, ?, 'image/webp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
     )
       .bind(
         imageId,
         displayKey,
+        mime,
         display.size,
         now,
         // 7 days: covers local-draft restore window (PRD 5.3/10.7).
@@ -663,27 +750,28 @@ api.post("/upload", requireAdminApi, async (c) => {
       if (winner.upload_fingerprint && winner.upload_fingerprint !== fingerprint) {
         return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的图片内容。");
       }
-      return ok(c, uploadResult(winner), 201);
+      return ok(c, opts.wrapMedia ? { media: uploadResult(winner) } : uploadResult(winner), 201);
     }
     console.error("Upload failed", { error: String(error) });
     return fail(c, 502, "storage_error", "图片上传失败，请重试。");
   }
-  return ok(
-    c,
-    {
-      id: imageId,
-      status: "ready",
-      format,
-      width: display.width,
-      height: display.height,
-      thumb_width: thumb.width,
-      thumb_height: thumb.height,
-      display_size: display.size,
-      thumb_size: thumb.size,
-    },
-    201,
-  );
-});
+  const result = {
+    id: imageId,
+    status: "ready",
+    format,
+    width: display.width,
+    height: display.height,
+    thumb_width: thumb.width,
+    thumb_height: thumb.height,
+    display_size: display.size,
+    thumb_size: thumb.size,
+    thumb_url: `/media/${imageId}/thumb`,
+    display_url: `/media/${imageId}/display`,
+  };
+  return ok(c, opts.wrapMedia ? { media: result } : result, 201);
+}
+
+api.post("/upload", requireAdminApi, (c) => handleUploadMedia(c, "webp"));
 
 api.delete("/media/:id", requireAdminApi, async (c) => {
   const id = c.req.param("id");
@@ -849,3 +937,275 @@ api.post("/settings/cover", requireAdminApi, (c) => handleSiteAsset(c, "cover"))
 api.delete("/settings/cover", requireAdminApi, (c) => handleSiteAssetDelete(c, "cover"));
 api.post("/settings/avatar", requireAdminApi, (c) => handleSiteAsset(c, "avatar"));
 api.delete("/settings/avatar", requireAdminApi, (c) => handleSiteAssetDelete(c, "avatar"));
+
+// ------------------------------------------------------- API tokens (v1.5)
+// Bearer tokens for the backend API, managed from the admin 数据 section.
+// Plaintext is shown exactly once at creation/rotation; only the SHA-256
+// hash is stored. Tokens are independent of the admin password: revoking
+// one never affects web login, and the password never works as a token.
+
+const TOKEN_SCOPES = ["read", "write", "delete"] as const;
+type TokenScope = (typeof TOKEN_SCOPES)[number];
+
+function parseScopes(raw: unknown): TokenScope[] | null {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(",").map((x) => x.trim())
+      : null;
+  if (!list || list.length === 0) return null;
+  const scopes = [...new Set(list)];
+  if (!scopes.every((x) => (TOKEN_SCOPES as readonly string[]).includes(x as string))) {
+    return null;
+  }
+  return scopes as TokenScope[];
+}
+
+function newApiToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const b64 = btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return `tm_${b64}`;
+}
+
+function tokenMeta(row: ApiTokenRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    scopes: row.scopes.split(",").filter(Boolean),
+    created_at: row.created_at,
+    last_used_at: row.last_used_at,
+    revoked_at: row.revoked_at,
+  };
+}
+
+api.get("/admin/tokens", requireAdminApi, async (c) => {
+  const rows = await c.env.DB.prepare(
+    "SELECT * FROM api_tokens ORDER BY created_at DESC",
+  ).all<ApiTokenRow>();
+  return ok(c, { tokens: rows.results.map(tokenMeta) });
+});
+
+api.post("/admin/tokens", requireAdminApi, async (c) => {
+  const body = await readJson(c);
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  const scopes = parseScopes(body?.scopes ?? ["read", "write", "delete"]);
+  if (!name || name.length > 60) return fail(c, 422, "invalid_input", "Token 名称需为 1–60 字。");
+  if (!scopes) return fail(c, 422, "invalid_input", "权限范围只能包含 read、write、delete。");
+  const token = newApiToken();
+  const id = newId();
+  const now = Date.now();
+  await c.env.DB.prepare(
+    `INSERT INTO api_tokens (id, name, token_hash, scopes, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(id, name, await sha256Hex(token), scopes.join(","), now)
+    .run();
+  // Plaintext returned once, never stored or logged.
+  return ok(
+    c,
+    {
+      token,
+      id,
+      name,
+      scopes,
+      created_at: now,
+      last_used_at: null,
+      revoked_at: null,
+    },
+    201,
+  );
+});
+
+api.delete("/admin/tokens/:id", requireAdminApi, async (c) => {
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT * FROM api_tokens WHERE id = ?")
+    .bind(id)
+    .first<ApiTokenRow>();
+  if (!row) return fail(c, 404, "not_found", "Token 不存在。");
+  if (!row.revoked_at) {
+    await c.env.DB.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ?")
+      .bind(Date.now(), id)
+      .run();
+  }
+  return ok(c, { revoked: true, id });
+});
+
+/** Rotate: issue a fresh token with the same name/scopes, revoke the old. */
+api.post("/admin/tokens/:id/rotate", requireAdminApi, async (c) => {
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT * FROM api_tokens WHERE id = ?")
+    .bind(id)
+    .first<ApiTokenRow>();
+  if (!row) return fail(c, 404, "not_found", "Token 不存在。");
+  const token = newApiToken();
+  const newTokenId = newId();
+  const now = Date.now();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ?").bind(now, id),
+    c.env.DB.prepare(
+      `INSERT INTO api_tokens (id, name, token_hash, scopes, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).bind(newTokenId, row.name, await sha256Hex(token), row.scopes, now),
+  ]);
+  return ok(
+    c,
+    {
+      token,
+      id: newTokenId,
+      name: row.name,
+      scopes: row.scopes.split(",").filter(Boolean),
+      created_at: now,
+      last_used_at: null,
+      revoked_at: null,
+    },
+    201,
+  );
+});
+
+// ------------------------------------------------------------- API v1
+// Backend API for native clients (Scripting). Bearer-token auth only:
+// no cookies, no admin password, no CORS (native clients don't need it).
+// Private posts are visible to read-scoped tokens; without read scope
+// they 404 exactly like nonexistent posts.
+
+export const apiV1 = new Hono<{ Bindings: Env }>();
+
+const API_FAIL_LIMIT = 10; // failed auth attempts per minute per IP
+const API_RATE_LIMIT = 300; // authenticated requests per minute per token
+
+type TokenAuth =
+  | { ok: true; token: ApiTokenRow; scopes: TokenScope[] }
+  | { ok: false; response: Response };
+
+export async function authenticateToken(
+  c: AppContext,
+  required: TokenScope,
+): Promise<TokenAuth> {
+  const ipHash = await sha256Hex(c.req.header("cf-connecting-ip") ?? "unknown");
+  const failWindow = Date.now() - 60_000;
+  const failures = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM api_auth_attempts WHERE ip_hash = ? AND attempted_at > ?",
+  )
+    .bind(ipHash, failWindow)
+    .first<{ n: number }>();
+  if ((failures?.n ?? 0) >= API_FAIL_LIMIT) {
+    return {
+      ok: false,
+      response: fail(c, 429, "rate_limited", "认证失败次数过多，请稍后再试。"),
+    };
+  }
+  const recordFailure = async () => {
+    await c.env.DB.prepare(
+      "INSERT INTO api_auth_attempts (ip_hash, attempted_at) VALUES (?, ?)",
+    )
+      .bind(ipHash, Date.now())
+      .run();
+  };
+
+  const header = c.req.header("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match) {
+    await recordFailure();
+    return {
+      ok: false,
+      response: fail(c, 401, "unauthorized", "缺少有效的 API Token。"),
+    };
+  }
+  const presentedHash = await sha256Hex(match[1].trim());
+  const row = await c.env.DB.prepare("SELECT * FROM api_tokens WHERE token_hash = ?")
+    .bind(presentedHash)
+    .first<ApiTokenRow>();
+  if (!row || !timingSafeHexEqual(row.token_hash, presentedHash) || row.revoked_at) {
+    await recordFailure();
+    return {
+      ok: false,
+      response: fail(c, 401, "unauthorized", "API Token 无效或已被吊销。"),
+    };
+  }
+  const scopes = row.scopes.split(",").filter(Boolean) as TokenScope[];
+  if (!scopes.includes(required)) {
+    return {
+      ok: false,
+      response: fail(c, 403, "forbidden", `该 Token 没有 ${required} 权限。`),
+    };
+  }
+  // Per-token fixed-window rate limit + last-used stamp.
+  const now = Date.now();
+  const windowStart = Math.floor(now / 60_000) * 60_000;
+  const count = row.window_start === windowStart ? row.window_count + 1 : 1;
+  if (count > API_RATE_LIMIT) {
+    return {
+      ok: false,
+      response: fail(c, 429, "rate_limited", "请求过于频繁，请稍后再试。"),
+    };
+  }
+  await c.env.DB.prepare(
+    "UPDATE api_tokens SET last_used_at = ?, window_start = ?, window_count = ? WHERE id = ?",
+  )
+    .bind(now, windowStart, count, row.id)
+    .run();
+  return { ok: true, token: row, scopes };
+}
+
+apiV1.get("/health", (c) => ok(c, { status: "ok", version: "1.5.0" }));
+
+apiV1.get("/site", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  const [settings, stats] = await Promise.all([
+    getSettings(c.env),
+    getSiteStats(c.env),
+  ]);
+  return ok(c, {
+    ...publicSettings(settings),
+    post_count: stats.postCount,
+    image_count: stats.imageCount,
+    latest_at: stats.latestAt,
+  });
+});
+
+apiV1.get("/posts", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  return handleListPosts(c, true);
+});
+
+apiV1.get("/posts/:id", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  const post = await getPost(c.env, c.req.param("id"), true);
+  if (!post) return fail(c, 404, "not_found", "动态不存在。");
+  return ok(c, { post: serializePost(post) });
+});
+
+apiV1.post("/posts", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleCreatePost(c, { requireIdempotencyKey: true, wrapPost: true });
+});
+
+apiV1.put("/posts/:id", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleUpdatePost(c, { wrapPost: true });
+});
+
+apiV1.delete("/posts/:id", async (c) => {
+  const auth = await authenticateToken(c, "delete");
+  if (!auth.ok) return auth.response;
+  return handleDeletePost(c);
+});
+
+/** API image upload: JPEG dual version (Scripting cannot encode WebP). */
+apiV1.post("/media", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleUploadMedia(c, "jpeg", {
+    requireIdempotencyKey: true,
+    wrapMedia: true,
+  });
+});

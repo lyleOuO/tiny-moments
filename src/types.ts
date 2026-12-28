@@ -22,8 +22,23 @@ export interface PostRow {
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+  /** 'public' | 'private' (PRD v1.5 4.7); legacy rows default to public. */
+  visibility: string;
   publish_idempotency_key: string | null;
   publish_request_hash: string | null;
+}
+
+export interface ApiTokenRow {
+  id: string;
+  name: string;
+  token_hash: string;
+  /** Comma-separated subset of read,write,delete. */
+  scopes: string;
+  created_at: number;
+  last_used_at: number | null;
+  revoked_at: number | null;
+  window_start: number;
+  window_count: number;
 }
 
 export interface MediaRow {

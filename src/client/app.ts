@@ -1,10 +1,10 @@
 /**
- * Public pages (PRD v1.4 4.2 / 4.4 / 4.5 / 4.7 / 10.6).
+ * Public pages (PRD v1.5 4.2 / 4.4 / 4.5 / 10.6).
  *
  * - Long-post collapse: bodies over 6 rendered lines fold behind a
  *   「全文」/「收起」 toggle that expands in place (no detail button).
- * - 生成长图 entry: the share-image chunk (Canvas + QR) is injected on
- *   first click only, never in the first-screen bundle.
+ * - Publish-then-locate: a server-marked .is-located post is scrolled
+ *   into view and highlighted (PRD v1.5).
  * - Broken-image placeholders.
  * - Cursor "load more" that appends into the date-grouped timeline,
  *   merging into the last day group when the next page starts on the
@@ -106,7 +106,6 @@ export function watchBrokenImages(root: QueryRoot): void {
 interface TmAssets {
   lightboxJs?: string;
   lightboxCss?: string;
-  shareJs?: string;
 }
 
 function readAssets(): TmAssets | null {
@@ -300,72 +299,6 @@ function installExpandToggle(): void {
   });
 }
 
-// ------------------------------------------------------ share long image
-
-let shareReady = false;
-let sharePromise: Promise<void> | null = null;
-
-function ensureShareChunk(): Promise<void> {
-  if (shareReady) return Promise.resolve();
-  if ((window as unknown as { __tmShareReady?: boolean }).__tmShareReady) {
-    shareReady = true;
-    return Promise.resolve();
-  }
-  if (sharePromise) return sharePromise;
-  const assets = readAssets();
-  if (!assets?.shareJs) {
-    return Promise.reject(new Error("share assets not configured"));
-  }
-  const jsUrl = assets.shareJs;
-  sharePromise = new Promise<void>((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = jsUrl;
-    script.async = true;
-    script.dataset.tmShareJs = "1";
-    script.addEventListener("load", () => {
-      shareReady = true;
-      resolve();
-    });
-    script.addEventListener("error", () => {
-      script.remove();
-      sharePromise = null;
-      reject(new Error("share chunk failed to load"));
-    });
-    document.head.appendChild(script);
-  });
-  return sharePromise;
-}
-
-function installShareLong(): void {
-  document.addEventListener("click", (event) => {
-    const target = event.target as Element | null;
-    const button = target?.closest?.(
-      "[data-share-long]",
-    ) as HTMLButtonElement | null;
-    if (!button || button.disabled) return;
-    const postId = button.dataset.postId;
-    if (!postId) return;
-    button.disabled = true;
-    ensureShareChunk()
-      .then(() => {
-        button.disabled = false;
-        window.dispatchEvent(
-          new CustomEvent("tm:share-long", {
-            detail: { postId, trigger: button },
-          }),
-        );
-      })
-      .catch(() => {
-        button.disabled = false;
-        const original = button.innerHTML;
-        button.textContent = "加载失败，请重试";
-        window.setTimeout(() => {
-          button.innerHTML = original;
-        }, 2400);
-      });
-  });
-}
-
 // --------------------------------------------------------------- load more
 
 interface ApiMedia {
@@ -384,6 +317,7 @@ interface ApiPost {
   title: string | null;
   content?: string;
   content_html: string;
+  visibility?: string;
   created_at: number;
   media: ApiMedia[];
 }
@@ -449,8 +383,8 @@ function mediaHtml(post: ApiPost): string {
   return `<div class="${gridClass}" data-lightbox-group>${cells}</div>`;
 }
 
-const SHARE_ICON =
-  '<svg class="tm-share-long-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><circle cx="10" cy="9" r="1.6" /><path d="M5 17l4.5-4.5 3 3L16 12l3 3" /></svg>';
+const LOCK_ICON =
+  '<svg class="tm-private-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>';
 
 function cardHtml(post: ApiPost): string {
   const id = escapeHtml(post.id);
@@ -460,8 +394,12 @@ function cardHtml(post: ApiPost): string {
   const body = hasBody
     ? `<div class="tm-post-body-wrap" data-collapsible><div class="tm-markdown tm-post-body${maybeLong ? " is-collapsed" : ""}" data-post-body>${post.content_html}</div><button type="button" class="tm-post-more" data-expand-toggle aria-expanded="false" hidden>全文</button></div>`
     : "";
-  const footer = `<div class="tm-post-footer"><button type="button" class="tm-share-long" data-share-long data-post-id="${id}" aria-label="生成分享长图">${SHARE_ICON}生成长图</button><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
-  return `<article class="tm-post" data-post-id="${id}">${body}${mediaHtml(post)}${footer}</article>`;
+  const badge =
+    post.visibility === "private"
+      ? `<span class="tm-private-badge">${LOCK_ICON}仅自己可见</span>`
+      : "";
+  const footer = `<div class="tm-post-footer">${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
+  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${body}${mediaHtml(post)}${footer}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {
@@ -572,7 +510,13 @@ if (typeof document !== "undefined") {
   );
   installLightboxInterception();
   installExpandToggle();
-  installShareLong();
+  // Publish-then-locate: bring the just-published post into view.
+  const located = document.querySelector<HTMLElement>(".tm-post.is-located");
+  if (located) {
+    window.requestAnimationFrame(() => {
+      located.scrollIntoView({ block: "center" });
+    });
+  }
   installLoadMore();
   initCollapsibles(document);
 }

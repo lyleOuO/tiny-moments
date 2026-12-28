@@ -1,14 +1,4 @@
-import { encode as encodeQr } from "uqr";
 import { describe, expect, it } from "vitest";
-import {
-  collageLayout,
-  detailUrl,
-  layoutBody,
-  longImageFilename,
-  longImageHeight,
-  markdownToPlainBlocks,
-  wrapText,
-} from "../src/client/share-image-core";
 import { AdminShell } from "../src/components/admin-shell";
 import { CoverProfile } from "../src/components/cover-profile";
 import { ImageGrid } from "../src/components/image-grid";
@@ -66,6 +56,7 @@ function postRow(partial: Partial<PostWithMedia>): PostWithMedia {
     created_at: Date.UTC(2026, 11, 28, 4, 30),
     updated_at: Date.UTC(2026, 11, 28, 4, 30),
     deleted_at: null,
+    visibility: "public",
     publish_idempotency_key: null,
     publish_request_hash: null,
     media: [],
@@ -106,15 +97,21 @@ describe("feed layout rules (PRD v1.4 4.4)", () => {
 });
 
 describe("post card (PRD v1.4 4.2 / 4.7)", () => {
-  it("has no detail button, time far right, long-image entry left", async () => {
+  it("has no detail/share entry; time on its own right-aligned row", async () => {
     const html = await PostCard({ post: postRow({}) }).toString();
     expect(html).not.toContain("详情");
     expect(html).not.toContain("旧标题");
-    expect(html).toContain("data-share-long");
-    expect(html).toContain("生成长图");
+    expect(html).not.toContain("生成长图");
+    expect(html).not.toContain("仅自己可见");
     expect(html).toContain('class="tm-post-time"');
-    // Footer order: share entry before the time (time sits far right).
-    expect(html.indexOf("data-share-long")).toBeLessThan(
+  });
+
+  it("private posts carry the lock badge left of the time", async () => {
+    const html = await PostCard({
+      post: postRow({ visibility: "private" }),
+    }).toString();
+    expect(html).toContain("仅自己可见");
+    expect(html.indexOf("tm-private-badge")).toBeLessThan(
       html.indexOf("tm-post-time"),
     );
   });
@@ -198,90 +195,5 @@ describe("admin four sections (PRD v1.4 5.2)", () => {
     expect(html).toContain('id="logout"');
     const active = html.match(/tm-admin-tab is-active/g) ?? [];
     expect(active).toHaveLength(1);
-  });
-});
-
-describe("share long image core (PRD v1.4 4.7)", () => {
-  it("strips markdown markers into plain blocks", () => {
-    const blocks = markdownToPlainBlocks(
-      [
-        "# 标题",
-        "",
-        "正文 **粗体** 和 [链接](https://example.com) 与 `code`",
-        "",
-        "- 第一项",
-        "1. 编号项",
-        "",
-        "> 引用文字",
-        "",
-        "```",
-        "const a = 1;",
-        "```",
-        "",
-        "| 甲 | 乙 |",
-        "| --- | --- |",
-        "| 1 | 2 |",
-        "",
-        "---",
-        "![图](/media/m1)",
-      ].join("\n"),
-    );
-    const texts = blocks.map((b) => `${b.type}:${b.text}`);
-    expect(texts).toContain("heading:标题");
-    expect(texts).toContain("p:正文 粗体 和 链接（https://example.com） 与 code");
-    expect(texts).toContain("list:• 第一项");
-    expect(texts).toContain("list:1. 编号项");
-    expect(texts).toContain("quote:引用文字");
-    expect(texts).toContain("code:const a = 1;");
-    expect(texts).toContain("p:甲   乙");
-    expect(texts).toContain("p:1   2");
-    expect(blocks.some((b) => b.type === "hr")).toBe(true);
-    expect(texts.join(" ")).not.toContain("**");
-  });
-
-  it("wraps text by measured width", () => {
-    const measure = (text: string) => text.length * 10;
-    expect(wrapText("一二三四五六", 30, "p", measure)).toEqual([
-      "一二三",
-      "四五六",
-    ]);
-    expect(wrapText("甲\n乙", 100, "p", measure)).toEqual(["甲", "乙"]);
-  });
-
-  it("caps body height and truncates on a line boundary", () => {
-    const measure = (text: string) => text.length * 34;
-    const blocks = markdownToPlainBlocks("长".repeat(20000));
-    const layout = layoutBody(blocks, measure);
-    expect(layout.truncated).toBe(true);
-    expect(layout.height).toBeLessThanOrEqual(6000 + 58);
-    const last = layout.blocks[layout.blocks.length - 1];
-    expect(last.lines).toEqual(["……（全文见链接）"]);
-  });
-
-  it("lays out the collage: max 9 shown, +N beyond", () => {
-    expect(collageLayout(0).cells).toHaveLength(0);
-    expect(collageLayout(1, 16 / 9).cells).toHaveLength(1);
-    expect(collageLayout(2).cells).toHaveLength(2);
-    expect(collageLayout(4).cells).toHaveLength(4);
-    const nine = collageLayout(9);
-    expect(nine.cells).toHaveLength(9);
-    expect(nine.overflow).toBe(0);
-    const twelve = collageLayout(12);
-    expect(twelve.cells).toHaveLength(9);
-    expect(twelve.overflow).toBe(3);
-    expect(twelve.height).toBeGreaterThan(0);
-    expect(longImageHeight(6000, twelve.height)).toBeLessThanOrEqual(10000);
-  });
-
-  it("QR payload is the detail URL and encodes to a matrix", () => {
-    const url = detailUrl("https://tiny-moments.ysl0u0.workers.dev/", "abc 123");
-    expect(url).toBe("https://tiny-moments.ysl0u0.workers.dev/post/abc%20123");
-    const qr = encodeQr(url, { ecc: "M", border: 2 });
-    expect(qr.size).toBeGreaterThan(20);
-    expect(qr.data).toHaveLength(qr.size);
-    expect(qr.data.flat().some(Boolean)).toBe(true);
-    expect(longImageFilename(Date.UTC(2026, 11, 28), "abcdefghij")).toMatch(
-      /^tiny-moments-\d{8}-abcdefgh\.png$/,
-    );
   });
 });

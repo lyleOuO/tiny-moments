@@ -312,3 +312,112 @@ async function refreshStats(): Promise<void> {
 }
 
 void refreshStats();
+
+// ---- API Token management (data section, PRD v1.5 ch.11) ----
+// Plaintext is shown once in #token-created; it is never stored here.
+const tokenForm = $<HTMLFormElement>("token-form");
+const tokenCreated = $("token-created");
+const tokenError = $("token-error");
+
+function showTokenOnce(action: string, name: string, token: string): void {
+  if (!tokenCreated) return;
+  tokenCreated.hidden = false;
+  tokenCreated.textContent = "";
+  const label = document.createElement("span");
+  label.textContent = `${action}「${name}」的 Token（只显示一次，请立即复制保存）：`;
+  const code = document.createElement("span");
+  code.className = "tm-token-plain";
+  code.textContent = token;
+  tokenCreated.appendChild(label);
+  tokenCreated.appendChild(document.createElement("br"));
+  tokenCreated.appendChild(code);
+}
+
+function setTokenError(message: string): void {
+  if (tokenError) tokenError.textContent = message;
+}
+
+interface TokenCreated {
+  token: string;
+  name: string;
+}
+
+tokenForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setTokenError("");
+  const nameInput = $<HTMLInputElement>("token-name");
+  const scopes: string[] = [];
+  if ($<HTMLInputElement>("token-scope-read")?.checked) scopes.push("read");
+  if ($<HTMLInputElement>("token-scope-write")?.checked) scopes.push("write");
+  if ($<HTMLInputElement>("token-scope-delete")?.checked) scopes.push("delete");
+  if (scopes.length === 0) {
+    setTokenError("请至少选择一项权限。");
+    return;
+  }
+  const button = $<HTMLButtonElement>("token-create");
+  if (button) button.disabled = true;
+  try {
+    const created = await api<TokenCreated>("/api/admin/tokens", {
+      method: "POST",
+      body: JSON.stringify({ name: nameInput?.value ?? "", scopes }),
+    });
+    showTokenOnce("已生成", created.name, created.token);
+    if (nameInput) nameInput.value = "";
+    window.setTimeout(() => window.location.reload(), 15000);
+  } catch (err) {
+    setTokenError(err instanceof Error ? err.message : "生成失败，请重试。");
+  } finally {
+    if (button) button.disabled = false;
+  }
+});
+
+document
+  .querySelectorAll<HTMLButtonElement>("[data-revoke-token]")
+  .forEach((button) => {
+    button.addEventListener("click", async () => {
+      const name = button.getAttribute("data-token-name") ?? "";
+      if (!window.confirm(`确定吊销 Token「${name}」吗？吊销后立即失效。`)) return;
+      button.disabled = true;
+      try {
+        await api(
+          `/api/admin/tokens/${encodeURIComponent(button.getAttribute("data-revoke-token") ?? "")}`,
+          { method: "DELETE" },
+        );
+        window.location.reload();
+      } catch (err) {
+        setTokenError(err instanceof Error ? err.message : "吊销失败，请重试。");
+        button.disabled = false;
+      }
+    });
+  });
+
+document
+  .querySelectorAll<HTMLButtonElement>("[data-rotate-token]")
+  .forEach((button) => {
+    button.addEventListener("click", async () => {
+      const name = button.getAttribute("data-token-name") ?? "";
+      if (!window.confirm(`轮换 Token「${name}」吗？旧 Token 将立即失效。`)) return;
+      button.disabled = true;
+      try {
+        const created = await api<TokenCreated>(
+          `/api/admin/tokens/${encodeURIComponent(button.getAttribute("data-rotate-token") ?? "")}/rotate`,
+          { method: "POST", body: "{}" },
+        );
+        showTokenOnce("已轮换", created.name, created.token);
+        window.setTimeout(() => window.location.reload(), 15000);
+      } catch (err) {
+        setTokenError(err instanceof Error ? err.message : "轮换失败，请重试。");
+        button.disabled = false;
+      }
+    });
+  });
+
+// Edit-save locate: highlight row is server-marked; scroll it into view.
+const locatedRow = document.querySelector<HTMLElement>(
+  ".tm-admin-post-row.is-located",
+);
+if (locatedRow) {
+  window.requestAnimationFrame(() => {
+    locatedRow.scrollIntoView({ block: "center" });
+  });
+}

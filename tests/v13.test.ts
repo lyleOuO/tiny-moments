@@ -234,6 +234,7 @@ describe("local draft (PRD 5.3)", () => {
     ).toBe(true);
     expect(loadDraft(draftKey("new"), { storage, now: 2000 })).toEqual({
       content: "c",
+      visibilityPrivate: false,
       postDate: "2020-01-02T03:04",
       mediaIds: ["m1", "m2"],
       savedAt: 1000,
