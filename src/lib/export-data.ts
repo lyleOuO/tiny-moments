@@ -1,4 +1,6 @@
+import { extractEmbeds } from "./embeds";
 import { resolveVersions } from "./images";
+import { moodOption } from "./post-meta";
 import { formatDateTime } from "./util";
 import type { PostWithMedia } from "../services/store";
 import type { SiteAsset, SiteSettings } from "../types";
@@ -54,6 +56,16 @@ export function buildExportJson(
         post.pinned_at !== null && post.pinned_at !== undefined
           ? new Date(post.pinned_at).toISOString()
           : null,
+      // Mood/city + parsed embeds (21.13/21.14/21.19/21.20); city
+      // name only — coordinates exist nowhere to export.
+      mood: post.mood ?? null,
+      city: post.city ?? null,
+      embeds: extractEmbeds(post.content).map((e) => ({
+        type: e.type,
+        id: e.id,
+        ...(e.page ? { page: e.page } : {}),
+        url: e.url,
+      })),
       url: `${origin}/post/${post.id}`,
       created_at: new Date(post.created_at).toISOString(),
       updated_at: new Date(post.updated_at).toISOString(),
@@ -77,6 +89,7 @@ export function buildExportJson(
           thumb_key: resolved.thumbKey,
           display_key: resolved.displayKey,
           legacy: resolved.legacy,
+          placeholder: m.placeholder ?? null,
         };
       }),
     })),
@@ -109,6 +122,9 @@ export function buildExportMarkdown(
     if (post.visibility === "private") lines.push("- 可见性：仅自己可见（private）");
     if (post.pinned_at !== null && post.pinned_at !== undefined)
       lines.push(`- 置顶：是（pinned_at ${new Date(post.pinned_at).toISOString()}）`);
+    const mood = moodOption(post.mood);
+    if (mood) lines.push(`- 心情/天气：${mood.icon} ${mood.label}（${mood.value}）`);
+    if (post.city) lines.push(`- 地点：${post.city}`);
     lines.push(`- 链接：${origin}/post/${post.id}`, "");
     if (post.content.trim()) lines.push(post.content.trim(), "");
     post.media.forEach((m, index) => {

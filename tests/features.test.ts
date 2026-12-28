@@ -222,6 +222,8 @@ describe("legacy local draft compatibility", () => {
       content: "正文",
       visibilityPrivate: false,
       pinned: false,
+      mood: null,
+      city: null,
       postDate: "2019-05-01T10:00",
       mediaIds: ["m1"],
       savedAt: 1000,

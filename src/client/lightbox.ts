@@ -42,11 +42,19 @@ let lastTrigger: HTMLAnchorElement | null = null;
 let lastGroupCount = 0;
 let lastAnchors: HTMLAnchorElement[] = [];
 
+// Hero zoom from the thumbnail (21.1), ~250ms; reduced-motion users
+// get an instant open/close with no animation at all.
+const prefersReducedMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
 const lightbox = new PhotoSwipeLightbox({
   gallery: "[data-lightbox-group]",
   children: "a[data-lightbox-item]",
   pswpModule: PhotoSwipe,
-  showHideAnimationType: "zoom",
+  showHideAnimationType: prefersReducedMotion ? "none" : "zoom",
+  showAnimationDuration: prefersReducedMotion ? 0 : 250,
+  hideAnimationDuration: prefersReducedMotion ? 0 : 250,
   bgOpacity: 0.95,
   spacing: 0.12,
   loop: false,

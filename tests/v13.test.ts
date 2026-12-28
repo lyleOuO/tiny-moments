@@ -236,6 +236,8 @@ describe("local draft (PRD 5.3)", () => {
       content: "c",
       visibilityPrivate: false,
       pinned: false,
+      mood: null,
+      city: null,
       postDate: "2020-01-02T03:04",
       mediaIds: ["m1", "m2"],
       savedAt: 1000,

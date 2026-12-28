@@ -1,6 +1,6 @@
 /**
  * PRD v1.5 chapter 21, first batch pure helpers:
- * 21.4 delete undo window, 21.7 on-this-day, 21.8 random post,
+ * 21.4 delete undo window, 21.7 on-this-day,
  * 21.9 writing-desk counts. Kept dependency-free so unit tests can
  * pin the exact口径 without a database or DOM.
  */
@@ -85,9 +85,3 @@ export function yearsAgoLabel(postYear: number, currentYear: number): string {
   return diff > 0 ? `${diff} 年前` : "今年";
 }
 
-/** Random offset in [0, count) from a uniform [0,1) source. */
-export function randomOffset(count: number, unit: number): number {
-  if (count <= 0) return 0;
-  const clamped = Math.min(Math.max(unit, 0), 0.999999999);
-  return Math.floor(clamped * count);
-}

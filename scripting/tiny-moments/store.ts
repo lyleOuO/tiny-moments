@@ -27,6 +27,10 @@ export type LocalDraft = {
   isPrivate: boolean
   /** 置顶开关；旧草稿可能缺失，按 false 处理 */
   isPinned?: boolean
+  /** 心情/天气预设；旧草稿缺失按 null */
+  mood?: string | null
+  /** 城市名（只存城市，永不存坐标）；旧草稿缺失按 null */
+  city?: string | null
   /** 动态日期（毫秒时间戳） */
   dateMs: number
   /** 用户是否手动改过日期（新建时决定是否提交补发日期） */

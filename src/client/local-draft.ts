@@ -17,6 +17,10 @@ export interface DraftData {
   visibilityPrivate?: boolean;
   /** 置顶开关 (2026-12-29); legacy drafts default to false. */
   pinned?: boolean;
+  /** Mood/weather preset (21.13); legacy drafts default to null. */
+  mood?: string | null;
+  /** City name only (21.14) — coordinates are never drafted. */
+  city?: string | null;
   /** datetime-local value for the backdated 动态日期, or null. */
   postDate: string | null;
   /** Ordered ids of already-uploaded (ready) media. */
@@ -104,6 +108,8 @@ export function loadDraft(
       content: typeof parsed.content === "string" ? parsed.content : "",
       visibilityPrivate: parsed.visibilityPrivate === true,
       pinned: parsed.pinned === true,
+      mood: typeof parsed.mood === "string" && parsed.mood ? parsed.mood : null,
+      city: typeof parsed.city === "string" && parsed.city ? parsed.city : null,
       postDate:
         typeof parsed.postDate === "string" && parsed.postDate
           ? parsed.postDate
@@ -136,6 +142,8 @@ export function saveDraft(
     content: data.content ?? "",
     visibilityPrivate: data.visibilityPrivate === true,
     pinned: data.pinned === true,
+    mood: data.mood ?? null,
+    city: data.city ?? null,
     postDate: data.postDate ?? null,
     mediaIds: [...(data.mediaIds ?? [])],
     savedAt: typeof data.savedAt === "number" ? data.savedAt : now,
@@ -169,6 +177,8 @@ export function draftHasContent(draft: DraftData | null): boolean {
       (draft.content.trim() ||
         draft.mediaIds.length > 0 ||
         draft.visibilityPrivate ||
-        draft.pinned),
+        draft.pinned ||
+        draft.mood ||
+        draft.city),
   );
 }

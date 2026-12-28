@@ -1,5 +1,6 @@
 import { likelyLongPost } from "../lib/feed-layout";
 import { renderMarkdown } from "../lib/markdown";
+import { moodOption } from "../lib/post-meta";
 import { formatCardTime } from "../lib/util";
 import type { PostWithMedia } from "../services/store";
 import type { SiteSettings } from "../types";
@@ -32,6 +33,8 @@ export function PostCard(props: {
   const isPrivate = post.visibility === "private";
   const isPinned = post.pinned_at !== null && post.pinned_at !== undefined;
   const detailHref = `/post/${post.id}`;
+  const mood = moodOption(post.mood);
+  const city = post.city?.trim() ? post.city.trim() : null;
   const timeLabel = formatCardTime(
     post.created_at,
     Date.now(),
@@ -147,6 +150,20 @@ export function PostCard(props: {
             </time>
           </a>
         )}
+        {mood || city ? (
+          <span class="tm-post-meta">
+            {mood ? (
+              <span class="tm-post-mood">
+                <span aria-hidden="true">{mood.icon}</span> {mood.label}
+              </span>
+            ) : null}
+            {city ? (
+              <span class="tm-post-city">
+                <span aria-hidden="true">📍</span> {city}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </article>
   );

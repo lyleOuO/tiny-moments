@@ -28,7 +28,10 @@ import {
   visibleImageCount,
   type LineRectLike,
 } from "../lib/feed-layout";
+import { moodOption } from "../lib/post-meta";
+import { placeholderBackground } from "../lib/placeholder";
 import { installDeleteUndo } from "./delete-undo";
+import { enhanceEmbeds } from "./embeds";
 
 const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 
@@ -104,6 +107,22 @@ export function watchBrokenImages(root: QueryRoot): void {
       img.addEventListener("error", () => markBroken(img));
       if (img.complete && img.naturalWidth === 0 && img.src) markBroken(img);
     });
+}
+
+/**
+ * LQIP fade-in (21.1): images start transparent only when JS is on
+ * (html.tm-js), over their blurred placeholder / neutral block, and
+ * fade in on load. Cached-complete images are marked immediately.
+ */
+export function watchLqipImages(root: QueryRoot): void {
+  root.querySelectorAll<HTMLImageElement>(".tm-lqip-img").forEach((img) => {
+    const done = () => img.classList.add("is-loaded");
+    if (img.complete && img.naturalWidth > 0) done();
+    else {
+      img.addEventListener("load", done, { once: true });
+      img.addEventListener("error", done, { once: true });
+    }
+  });
 }
 
 // ------------------------------------------------------------- lightbox IO
@@ -428,6 +447,7 @@ interface ApiMedia {
   height: number | null;
   thumb_width: number | null;
   thumb_height: number | null;
+  placeholder?: string | null;
 }
 
 interface ApiPost {
@@ -438,6 +458,8 @@ interface ApiPost {
   visibility?: string;
   pinned?: boolean;
   pinned_at?: number | null;
+  mood?: string | null;
+  city?: string | null;
   created_at: number;
   media: ApiMedia[];
 }
@@ -495,7 +517,9 @@ function mediaHtml(post: ApiPost): string {
     const overlay = isOverflowCell
       ? `<span class="tm-grid-more" aria-hidden="true">+${overflow}</span>`
       : "";
-    return `<a href="${escapeHtml(displayUrl)}" class="media-item" data-lightbox-item data-index="${i}" ${pswp} aria-label="${label}"><img src="${escapeHtml(thumbUrl)}"${srcset}${dims} alt="动态图片 ${i + 1}" loading="lazy" decoding="async" /><span class="media-error" hidden>图片加载失败</span>${overlay}</a>`;
+    const lqip = placeholderBackground(m.placeholder);
+    const lqipSpan = `<span class="tm-lqip" aria-hidden="true"${lqip ? ` style="background-image:${escapeHtml(lqip)}"` : ""}></span>`;
+    return `<a href="${escapeHtml(displayUrl)}" class="media-item" data-lightbox-item data-index="${i}" ${pswp} aria-label="${label}">${lqipSpan}<img class="tm-lqip-img" src="${escapeHtml(thumbUrl)}"${srcset}${dims} alt="动态图片 ${i + 1}" loading="lazy" decoding="async" /><span class="media-error" hidden>图片加载失败</span>${overlay}</a>`;
   };
   const cells = post.media.map((m, i) => cell(m, i)).join("");
   const gridClass =
@@ -535,7 +559,12 @@ function cardHtml(post: ApiPost): string {
   const head = `<div class="tm-post-head">${avatar}<span class="tm-post-author">${escapeHtml(siteName)}</span>${marks}</div>`;
   const label = cardTimeLabel(post.created_at);
   const detailHref = `/post/${id}`;
-  const foot = `<div class="tm-post-foot"><a class="tm-post-time tm-post-detail-link" href="${detailHref}" aria-label="查看 ${escapeHtml(label)} 的动态详情"><time datetime="${new Date(post.created_at).toISOString()}">${escapeHtml(label)}</time></a></div>`;
+  const mood = moodOption(post.mood);
+  const meta =
+    mood || post.city
+      ? `<span class="tm-post-meta">${mood ? `<span class="tm-post-mood"><span aria-hidden="true">${mood.icon}</span> ${escapeHtml(mood.label)}</span>` : ""}${post.city ? `<span class="tm-post-city"><span aria-hidden="true">📍</span> ${escapeHtml(post.city)}</span>` : ""}</span>`
+      : "";
+  const foot = `<div class="tm-post-foot"><a class="tm-post-time tm-post-detail-link" href="${detailHref}" aria-label="查看 ${escapeHtml(label)} 的动态详情"><time datetime="${new Date(post.created_at).toISOString()}">${escapeHtml(label)}</time></a>${meta}</div>`;
   return `<article class="tm-post is-clickable" id="post-${id}" data-post-id="${id}" data-detail-href="${detailHref}">${head}${body}${mediaHtml(post)}${foot}</article>`;
 }
 
@@ -549,6 +578,8 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
   const node = wrapper.firstElementChild as HTMLElement | null;
   if (!node) return;
   watchBrokenImages(node);
+  watchLqipImages(node);
+  enhanceEmbeds(node);
   timeline.appendChild(node);
   initCollapsibles(node);
 }
@@ -701,6 +732,7 @@ function installPhotoLoadMore(): void {
       const holder = document.createElement("div");
       holder.innerHTML = html;
       watchBrokenImages(holder);
+      watchLqipImages(holder);
       // Month-group continuity: if the fragment's first group is the
       // same month as the wall's last group, merge its cells into
       // that grid instead of repeating the month label.
@@ -790,7 +822,10 @@ function installBackToTop(): void {
 // --------------------------------------------------------------------- init
 
 if (typeof document !== "undefined") {
+  document.documentElement.classList.add("tm-js");
   watchBrokenImages(document);
+  watchLqipImages(document);
+  enhanceEmbeds(document);
   // Capture-phase error listener covers images appended later (error
   // events do not bubble).
   document.addEventListener(

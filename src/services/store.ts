@@ -5,17 +5,15 @@ import {
   type MediaVersionFields,
   type StorageSummary,
 } from "../lib/images";
+import { extractEmbeds } from "../lib/embeds";
 import { renderMarkdown } from "../lib/markdown";
+import { escapeLikeKeyword } from "../lib/post-meta";
 import { canTransition, type MediaStatus } from "../lib/media-state";
 import {
   normalizeAppearance,
   type AppearanceSettings,
 } from "../lib/appearance";
-import {
-  onThisDayMonthDays,
-  randomOffset,
-  zonedDateParts,
-} from "../lib/enhancements";
+import { onThisDayMonthDays, zonedDateParts } from "../lib/enhancements";
 import {
   archiveMonthsFromTimestamps,
   decodeCursor,
@@ -193,6 +191,41 @@ export async function listPinnedPosts(
      ORDER BY pinned_at DESC, created_at DESC, id DESC`,
   ).all<PostRow>();
   return attachMedia(env, rows.results);
+}
+
+/**
+ * Admin search (21.2): keyword over Markdown source, private posts
+ * included. Admin-session only at the route layer — visitors have
+ * no search route at all, so nothing about private posts (existence
+ * or hit counts) can leak. LIKE wildcards in the keyword are escaped.
+ */
+export async function searchPosts(
+  env: Env,
+  keyword: string,
+  cursorValue: string | null | undefined,
+  limit: number,
+): Promise<{ posts: PostWithMedia[]; nextCursor: string | null }> {
+  const cursor = decodeCursor(cursorValue);
+  const clauses = ["deleted_at IS NULL", "content LIKE ? ESCAPE '\\'"];
+  const binds: unknown[] = [`%${escapeLikeKeyword(keyword)}%`];
+  if (cursor) {
+    clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
+    binds.push(cursor.c, cursor.c, cursor.i);
+  }
+  const rows = await env.DB.prepare(
+    `SELECT * FROM posts WHERE ${clauses.join(" AND ")}
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
+  )
+    .bind(...binds, limit + 1)
+    .all<PostRow>();
+  const page = rows.results.slice(0, limit);
+  const hasMore = rows.results.length > limit;
+  const last = page[page.length - 1];
+  return {
+    posts: await attachMedia(env, page),
+    nextCursor:
+      hasMore && last ? encodeCursor({ c: last.created_at, i: last.id }) : null,
+  };
 }
 
 /**
@@ -388,43 +421,6 @@ export async function listOnThisDay(
   return attachMedia(env, rows.results);
 }
 
-/** Visible post count for the random entry (viewer-scoped, 21.8). */
-export async function countVisiblePosts(env: Env, includePrivate = false): Promise<number> {
-  const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM posts WHERE deleted_at IS NULL${
-      includePrivate ? "" : " AND visibility = 'public'"
-    }`,
-  ).first<{ n: number }>();
-  return row?.n ?? 0;
-}
-
-/**
- * Random post (21.8): server-side pick after visibility filtering —
- * the full list is never sent to the client. excludeId avoids an
- * immediate repeat when more than one post is visible.
- */
-export async function getRandomPostId(
-  env: Env,
-  includePrivate = false,
-  excludeId?: string | null,
-): Promise<string | null> {
-  const total = await countVisiblePosts(env, includePrivate);
-  if (total === 0) return null;
-  const exclude = excludeId && total > 1 ? excludeId : null;
-  const pool = exclude ? total - 1 : total;
-  const unit = crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
-  const offset = randomOffset(pool, unit);
-  const row = await env.DB.prepare(
-    `SELECT id FROM posts
-     WHERE deleted_at IS NULL${includePrivate ? "" : " AND visibility = 'public'"}
-     ${exclude ? "AND id != ?" : ""}
-     ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ?`,
-  )
-    .bind(...(exclude ? [exclude, offset] : [offset]))
-    .first<{ id: string }>();
-  return row?.id ?? null;
-}
-
 /**
  * Finalize soft-deleted posts whose undo window has expired (21.4):
  * only now are their media marked deleting for the existing cleanup
@@ -518,7 +514,8 @@ export function serializePost(post: PostWithMedia) {
         display_size: resolved.displaySize,
         thumb_size: resolved.thumbSize,
         status: m.status,
-      sort_order: m.sort_order,
+        placeholder: m.placeholder ?? null,
+        sort_order: m.sort_order,
     };
   });
   return {
@@ -529,6 +526,14 @@ export function serializePost(post: PostWithMedia) {
     visibility: post.visibility ?? "public",
     pinned: post.pinned_at !== null && post.pinned_at !== undefined,
     pinned_at: post.pinned_at ?? null,
+    mood: post.mood ?? null,
+    city: post.city ?? null,
+    embeds: extractEmbeds(post.content).map((e) => ({
+      type: e.type,
+      id: e.id,
+      ...(e.page ? { page: e.page } : {}),
+      url: e.url,
+    })),
     created_at: post.created_at,
     updated_at: post.updated_at,
     url: `/post/${post.id}`,

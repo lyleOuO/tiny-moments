@@ -250,11 +250,11 @@ describe("plain background + auto-load wiring (2026-12-29)", () => {
     expect(api).toContain("excludePinned: !month");
   });
 
-  it("Scripting v1.0.2: pin toggle, draft field, pinned section", () => {
+  it("Scripting v1.0.3: pin toggle, draft field, pinned section", () => {
     const scriptJson = JSON.parse(
       readFileSync("scripting/tiny-moments/script.json", "utf8"),
     ) as { version: string };
-    expect(scriptJson.version).toBe("1.0.2");
+    expect(scriptJson.version).toBe("1.0.3");
     const editor = readFileSync("scripting/tiny-moments/views/editor.tsx", "utf8");
     expect(editor).toContain('title="置顶"');
     expect(editor).toContain("isPinned");

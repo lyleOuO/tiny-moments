@@ -24,7 +24,7 @@ import {
   useRef,
   useState,
 } from "scripting"
-import { ApiError, errorMessage, type ApiClient, type Post } from "../api"
+import { ApiError, MOOD_OPTIONS, errorMessage, type ApiClient, type Post } from "../api"
 import {
   MAX_IMAGES_PER_POST,
   compressPickedImage,
@@ -110,6 +110,8 @@ export function EditorView({
   const [content, setContent] = useState(post?.content ?? "")
   const [isPrivate, setIsPrivate] = useState(post?.visibility === "private")
   const [isPinned, setIsPinned] = useState(post?.pinned === true)
+  const [mood, setMood] = useState<string | null>(post?.mood ?? null)
+  const [city, setCity] = useState(post?.city ?? "")
   const [dateMs, setDateMs] = useState(() => {
     const parsed = post ? Date.parse(post.createdAt) : NaN
     return Number.isFinite(parsed) ? parsed : Date.now()
@@ -161,6 +163,8 @@ export function EditorView({
           setContent(draft.content)
           setIsPrivate(draft.isPrivate)
           setIsPinned(draft.isPinned === true)
+          setMood(draft.mood ?? null)
+          setCity(draft.city ?? "")
           setDateMs(draft.dateMs)
           setDateTouched(draft.dateTouched)
           setQueue(itemsFromDraft(draft))
@@ -191,6 +195,8 @@ export function EditorView({
         content,
         isPrivate,
         isPinned,
+        mood,
+        city: city.trim() || null,
         dateMs,
         dateTouched,
         images: queueRef.current
@@ -202,7 +208,7 @@ export function EditorView({
       })
     }, 800)
     return () => clearTimeout(timer)
-  }, [draftChecked, targetId, baseUpdatedAt, content, isPrivate, isPinned, dateMs, dateTouched, queue])
+  }, [draftChecked, targetId, baseUpdatedAt, content, isPrivate, isPinned, mood, city, dateMs, dateTouched, queue])
 
   function markDirty() {
     dirtyRef.current = true
@@ -366,6 +372,7 @@ export function EditorView({
       .filter((item) => item.status === "ready" && item.mediaId)
       .map((item) => item.mediaId as string)
     const visibility = isPrivate ? "private" : "public"
+    const cityValue = city.trim() || null
     // 新建且未改日期：不提交日期，用服务端当前时间；其余情况提交所选日期
     const dateIso = isNew && !dateTouched ? undefined : new Date(dateMs).toISOString()
 
@@ -373,13 +380,13 @@ export function EditorView({
     try {
       let saved: Post
       if (isNew) {
-        const fingerprint = JSON.stringify({ content, mediaIds, visibility, pinned: isPinned, dateIso: dateIso ?? null })
+        const fingerprint = JSON.stringify({ content, mediaIds, visibility, pinned: isPinned, mood, city: cityValue, dateIso: dateIso ?? null })
         if (!publishKeyRef.current || publishKeyRef.current.fingerprint !== fingerprint) {
           publishKeyRef.current = { key: newUuid(), fingerprint }
           markDirty()
         }
         saved = await client.createPost(
-          { content, mediaIds, visibility, pinned: isPinned, dateIso },
+          { content, mediaIds, visibility, pinned: isPinned, mood, city: cityValue, dateIso },
           publishKeyRef.current.key,
         )
       } else {
@@ -388,6 +395,8 @@ export function EditorView({
           mediaIds,
           visibility,
           pinned: isPinned,
+          mood,
+          city: cityValue,
           dateIso,
           baseUpdatedAt,
         })
@@ -412,6 +421,8 @@ export function EditorView({
             setContent(fresh.content)
             setIsPrivate(fresh.visibility === "private")
             setIsPinned(fresh.pinned === true)
+            setMood(fresh.mood ?? null)
+            setCity(fresh.city ?? "")
             const parsed = Date.parse(fresh.createdAt)
             if (Number.isFinite(parsed)) setDateMs(parsed)
             setDateTouched(false)
@@ -575,6 +586,31 @@ export function EditorView({
             setDateTouched(true)
             setDateMs(value)
           }}
+        />
+      </Section>
+
+      <Section
+        header={<Text>心情 / 天气与地点（可选）</Text>}
+        footer={<Text>地点只填城市名（如武汉），不保存坐标；留空不显示。网易云/B站链接在网页端显示为卡片，客户端保持普通链接。</Text>}
+      >
+        {MOOD_OPTIONS.map((option) => (
+          <Button
+            key={option.value}
+            title={`${mood === option.value ? "✓ " : ""}${option.icon} ${option.label}`}
+            action={() => {
+              markDirty()
+              setMood(mood === option.value ? null : option.value)
+            }}
+          />
+        ))}
+        <TextField
+          title="城市"
+          value={city}
+          onChanged={(value: string) => {
+            markDirty()
+            setCity(value)
+          }}
+          prompt="如：武汉（可留空）"
         />
       </Section>
 

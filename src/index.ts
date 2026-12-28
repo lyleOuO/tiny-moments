@@ -19,9 +19,14 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Embed card covers only (21.19/21.20): NetEase / Bilibili image
+  // hosts; players load click-only from the two official domains.
+  "img-src 'self' data: blob: https://*.music.126.net https://i0.hdslb.com https://i1.hdslb.com https://i2.hdslb.com",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  // BigDataCloud: browser-direct city reverse-geocode (21.14), only
+  // after the admin clicks 定位; coordinates never reach this server.
+  "connect-src 'self' https://api.bigdatacloud.net",
+  "frame-src https://music.163.com https://player.bilibili.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -34,7 +39,7 @@ app.use("*", async (c, next) => {
   c.res.headers.set("x-content-type-options", "nosniff");
   c.res.headers.set("referrer-policy", "strict-origin-when-cross-origin");
   c.res.headers.set("x-frame-options", "DENY");
-  c.res.headers.set("permissions-policy", "camera=(self), microphone=(), geolocation=()");
+  c.res.headers.set("permissions-policy", "camera=(self), microphone=(), geolocation=(self)");
 });
 
 app.route("/api/v1", apiV1);

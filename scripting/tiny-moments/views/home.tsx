@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from "scripting"
-import { ApiError, errorMessage, type ApiClient, type Post, type SiteInfo } from "../api"
+import { ApiError, errorMessage, moodLabel, type ApiClient, type Post, type SiteInfo } from "../api"
 import type { AppConfig } from "../store"
 import { ConfigView } from "./config"
 import { EditorView } from "./editor"
@@ -232,6 +232,8 @@ export function HomeView({
             <Text>{formatDate(post.createdAt)}</Text>
             {post.images.length > 0 ? <Text>{`${post.images.length} 张图`}</Text> : null}
             {post.pinned ? <Label title="置顶" systemImage="pin.fill" /> : null}
+            {moodLabel(post.mood) ? <Text>{moodLabel(post.mood)}</Text> : null}
+            {post.city ? <Text>{`📍 ${post.city}`}</Text> : null}
             {post.visibility === "private" ? (
               <Label title="仅自己可见" systemImage="lock.fill" />
             ) : null}

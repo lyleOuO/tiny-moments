@@ -37,6 +37,9 @@ import {
   MAX_IMAGES_PER_POST,
   type CompressedImage,
 } from "./image-compress";
+import { extractEmbeds } from "../lib/embeds";
+import { cityFromReverseGeocode } from "../lib/post-meta";
+import { enhanceEmbeds } from "./embeds";
 import {
   clearDraft,
   draftHasContent,
@@ -63,6 +66,8 @@ interface Initial {
     content: string;
     visibility?: string;
     pinned?: boolean;
+    mood?: string | null;
+    city?: string | null;
     created_at?: number;
     media: InitialMedia[];
   } | null;
@@ -124,6 +129,13 @@ const form = $<HTMLFormElement>("editor-form");
 const dateInput = $<HTMLInputElement>("editor-date");
 const privateInput = $<HTMLInputElement>("editor-private");
 const pinnedInput = $<HTMLInputElement>("editor-pinned");
+const cityInput = $<HTMLInputElement>("editor-city");
+const locateButton = $<HTMLButtonElement>("editor-locate");
+const cityStatus = $("editor-city-status");
+const embedHint = $("embed-hint");
+const moodButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-mood-option]"),
+);
 const dateClearButton = $<HTMLButtonElement>("editor-date-clear");
 const contentInput = $<HTMLTextAreaElement>("content");
 const editPane = $("write-edit-pane");
@@ -200,8 +212,26 @@ function setContent(value: string): void {
   else if (contentInput) contentInput.value = value;
 }
 
+function updateEmbedHint(): void {
+  if (!embedHint) return;
+  const embeds = extractEmbeds(getContent());
+  if (embeds.length === 0) {
+    embedHint.hidden = true;
+    embedHint.textContent = "";
+    return;
+  }
+  const songs = embeds.filter((e) => e.type === "netease-song").length;
+  const videos = embeds.filter((e) => e.type === "bilibili-video").length;
+  const parts: string[] = [];
+  if (songs) parts.push(`${songs} 张网易云歌曲卡片`);
+  if (videos) parts.push(`${videos} 张哔哩哔哩视频卡片`);
+  embedHint.textContent = `已识别 ${parts.join("、")}，发布后显示为卡片（点击才播放）；超出上限或歌单/番剧等链接会保持普通链接。`;
+  embedHint.hidden = false;
+}
+
 function onContentChanged(): void {
   dirty = true;
+  updateEmbedHint();
   schedulePreview();
   scheduleDraft();
   updatePublishState();
@@ -352,6 +382,83 @@ pinnedInput?.addEventListener("change", () => {
   scheduleDraft();
   updatePublishState();
 });
+// Mood/weather marker (21.13): single-select preset, tap again clears.
+let selectedMood: string | null = initial.post?.mood ?? null;
+function renderMoodSelection(): void {
+  for (const button of moodButtons) {
+    const active = button.dataset.moodOption === selectedMood;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+for (const button of moodButtons) {
+  button.addEventListener("click", () => {
+    const value = button.dataset.moodOption ?? null;
+    selectedMood = selectedMood === value ? null : value;
+    renderMoodSelection();
+    dirty = true;
+    scheduleDraft();
+    updatePublishState();
+  });
+}
+renderMoodSelection();
+
+cityInput?.addEventListener("input", () => {
+  dirty = true;
+  scheduleDraft();
+  updatePublishState();
+});
+
+// City location (21.14): only on explicit click. Coordinates go from
+// the browser straight to BigDataCloud's free client API (no key);
+// our server never receives them and only the returned city name is
+// filled in (editable/clearable, publish uses the visible value).
+locateButton?.addEventListener("click", () => {
+  const setStatus = (text: string) => {
+    if (cityStatus) cityStatus.textContent = text;
+  };
+  if (!("geolocation" in navigator)) {
+    setStatus("这个浏览器不支持定位，可以直接手填城市。");
+    return;
+  }
+  locateButton.disabled = true;
+  setStatus("正在定位…");
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const { latitude, longitude } = position.coords;
+      fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=zh`,
+      )
+        .then((res) => res.json() as Promise<unknown>)
+        .then((data) => {
+          const city = cityFromReverseGeocode(data);
+          if (city && cityInput) {
+            cityInput.value = city;
+            dirty = true;
+            scheduleDraft();
+            updatePublishState();
+            setStatus(`已填入「${city}」，可以改或清空。`);
+          } else {
+            setStatus("没识别出城市，可以直接手填。");
+          }
+        })
+        .catch(() => setStatus("定位换取城市失败，可以直接手填，不影响发布。"))
+        .finally(() => {
+          locateButton.disabled = false;
+        });
+    },
+    (error) => {
+      locateButton.disabled = false;
+      setStatus(
+        error.code === error.PERMISSION_DENIED
+          ? "定位被拒绝，可以直接手填城市，不影响发布。"
+          : "定位超时或失败，可以直接手填城市，不影响发布。",
+      );
+    },
+    { timeout: 10000, maximumAge: 0 },
+  );
+});
+
 dateClearButton?.addEventListener("click", () => {
   if (!dateInput || !dateInput.value) return;
   dateInput.value = "";
@@ -394,6 +501,7 @@ async function refreshPreview(): Promise<void> {
     if (token !== previewToken) return; // a newer edit superseded this
     // Server-side allowlisted renderer output only (PRD 5.3/6).
     previewEl.innerHTML = html || "<p>（空）</p>";
+    enhanceEmbeds(previewEl);
   } catch {
     if (token === previewToken) {
       previewEl.innerHTML = "<p>预览失败，请检查网络。</p>";
@@ -447,6 +555,8 @@ function saveDraftNow(): void {
     content: getContent(),
     visibilityPrivate: privateInput?.checked === true,
     pinned: pinnedInput?.checked === true,
+    mood: selectedMood,
+    city: cityInput?.value.trim() || null,
     postDate: dateInput?.value || null,
     mediaIds: readyMediaIds(),
   };
@@ -455,7 +565,9 @@ function saveDraftNow(): void {
     data.mediaIds.length === 0 &&
     !data.postDate &&
     !data.visibilityPrivate &&
-    !data.pinned;
+    !data.pinned &&
+    !data.mood &&
+    !data.city;
   if (empty && isNew) {
     clearDraft(draftStorageKey);
     draftSavedAt = null;
@@ -481,6 +593,8 @@ function draftDiffersFromInitial(draft: DraftData): boolean {
     (draft.visibilityPrivate === true) !==
       (initial.post?.visibility === "private") ||
     (draft.pinned === true) !== (initial.post?.pinned === true) ||
+    (draft.mood ?? null) !== (initial.post?.mood ?? null) ||
+    (draft.city ?? null) !== (initial.post?.city ?? null) ||
     (draft.postDate ?? "") !== initialDateValue ||
     draft.content !== (initial.post?.content ?? "") ||
     draft.mediaIds.length !== initialIds.length ||
@@ -509,6 +623,9 @@ draftRestoreButton?.addEventListener("click", () => {
   if (dateInput) dateInput.value = draft.postDate ?? "";
   if (privateInput) privateInput.checked = draft.visibilityPrivate === true;
   if (pinnedInput) pinnedInput.checked = draft.pinned === true;
+  selectedMood = draft.mood ?? null;
+  renderMoodSelection();
+  if (cityInput) cityInput.value = draft.city ?? "";
   setContent(draft.content);
   // Restored media are already-uploaded ready items; removing one only
   // unreferences it locally (server cleanup handles the rest). Images
@@ -1015,6 +1132,9 @@ function uploadCompressed(item: Item): Promise<void> {
     // Same key on every retry: the server returns the same media id.
     data.append("idempotency_key", item.idempotencyKey ?? uuid());
     if (item.fingerprint) data.append("fingerprint", item.fingerprint);
+    if (item.compressed?.placeholder) {
+      data.append("placeholder", item.compressed.placeholder);
+    }
     xhr.send(data);
   });
 }
@@ -1209,6 +1329,8 @@ form?.addEventListener("submit", async (event) => {
     post_date: postDate ? postDate.toISOString() : null,
     visibility: privateInput?.checked ? "private" : "public",
     pinned: pinnedInput?.checked === true,
+    mood: selectedMood,
+    city: cityInput?.value.trim() || null,
   };
   // Publish idempotency: same payload signature reuses the same key, so
   // a retry after a timeout cannot create a duplicate post.
@@ -1277,6 +1399,7 @@ document.getElementById("logout")?.addEventListener("click", async (event) => {
   }
 });
 
+updateEmbedHint();
 checkForDraft();
 setTab("edit");
 render();

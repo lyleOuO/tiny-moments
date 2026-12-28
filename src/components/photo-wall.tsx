@@ -1,4 +1,5 @@
 import { resolveVersions } from "../lib/images";
+import { placeholderBackground } from "../lib/placeholder";
 import { excerptFromMarkdown, formatDateTime } from "../lib/util";
 import { mediaUrls, type PhotoWallItem } from "../services/store";
 
@@ -133,7 +134,17 @@ export function PhotoWallItemView(props: {
         data-post-truncated={truncated ? "1" : undefined}
         data-post-date={formatDateTime(item.postCreatedAt)}
       >
+        <span
+          class="tm-lqip"
+          aria-hidden="true"
+          style={
+            placeholderBackground(m.placeholder)
+              ? `background-image:${placeholderBackground(m.placeholder)}`
+              : undefined
+          }
+        ></span>
         <img
+          class="tm-lqip-img"
           src={urls.thumbUrl}
           srcset={srcset}
           sizes="(max-width: 712px) 30vw, 200px"

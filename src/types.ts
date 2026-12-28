@@ -34,6 +34,10 @@ export interface PostRow {
   delete_undo_until?: number | null;
   /** updated_at before soft-delete, restored verbatim on undo. */
   delete_prev_updated_at?: number | null;
+  /** Mood/weather preset enum (21.13); null = none. */
+  mood?: string | null;
+  /** City-level location name only (21.14); never coordinates. */
+  city?: string | null;
   publish_idempotency_key: string | null;
   publish_request_hash: string | null;
 }
@@ -72,6 +76,8 @@ export interface MediaRow {
   upload_idempotency_key: string | null;
   upload_fingerprint: string | null;
   updated_at: number | null;
+  /** LQIP 4x3 colour grid hex (21.1); null for legacy media. */
+  placeholder?: string | null;
 }
 
 export interface PendingUploadRow {
@@ -94,6 +100,7 @@ export interface PendingUploadRow {
   upload_idempotency_key: string | null;
   upload_fingerprint: string | null;
   updated_at: number | null;
+  placeholder?: string | null;
 }
 
 export interface SiteAsset {

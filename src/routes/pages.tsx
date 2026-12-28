@@ -23,13 +23,12 @@ import {
   parseMonthKey,
 } from "../lib/util";
 import { yearsAgoLabel, zonedDateParts } from "../lib/enhancements";
+import { MOOD_OPTIONS, moodOption, normalizeSearchKeyword } from "../lib/post-meta";
 import type { PostWithMedia } from "../services/store";
 import { isAdmin } from "../middleware/auth";
 import { authenticateToken } from "./api";
 import {
-  countVisiblePosts,
   getPost,
-  getRandomPostId,
   getSettings,
   getSiteStats,
   getStorageStats,
@@ -39,6 +38,7 @@ import {
   listPhotos,
   listPinnedPosts,
   listPosts,
+  searchPosts,
   mediaUrls,
 } from "../services/store";
 import type { Env, MediaRow, SiteSettings } from "../types";
@@ -65,7 +65,7 @@ pages.get("/", async (c) => {
   const startCursor =
     cursorParam && decodeCursor(cursorParam) ? cursorParam : null;
   const showDiscovery = !month && !startCursor && !locateId;
-  const [stats, archiveMonths, pinnedPosts, onThisDay, visibleCount] = await Promise.all([
+  const [stats, archiveMonths, pinnedPosts, onThisDay] = await Promise.all([
     getSiteStats(c.env),
     listArchiveMonths(c.env, admin, settings.site_timezone),
     // Pinned section: homepage first page only. Archive views do not
@@ -75,7 +75,6 @@ pages.get("/", async (c) => {
     showDiscovery
       ? listOnThisDay(c.env, admin, settings.site_timezone)
       : Promise.resolve([]),
-    showDiscovery ? countVisiblePosts(c.env, admin) : Promise.resolve(0),
   ]);
   const locateInPinned =
     locateId !== null && pinnedPosts.some((post) => post.id === locateId);
@@ -126,13 +125,6 @@ pages.get("/", async (c) => {
         imageCount={stats.imageCount}
         latestAt={stats.latestAt}
       />
-      {showDiscovery && visibleCount > 0 ? (
-        <div class="tm-discovery">
-          <a class="tm-random-link" href="/random" aria-label="随机查看一条动态">
-            🎲 随机一条
-          </a>
-        </div>
-      ) : null}
       {onThisDay.length > 0 ? (
         <section class="tm-on-this-day" aria-label="那年今日">
           <h2 class="tm-on-this-day-title">那年今日</h2>
@@ -291,22 +283,12 @@ pages.get("/", async (c) => {
   );
 });
 
-/** Random post (21.8): server-side, visibility-filtered redirect. */
-pages.get("/random", async (c) => {
-  const admin = await isAdmin(c);
-  const exclude = c.req.query("exclude") ?? null;
-  const id = await getRandomPostId(c.env, admin, exclude);
-  if (!id) return c.redirect("/");
-  return c.redirect(`/post/${id}`, 302);
-});
-
 pages.get("/post/:id", async (c) => {
   const settings = await getSettings(c.env);
   const admin = await isAdmin(c);
   // Private posts 404 for visitors, indistinguishable from nonexistent.
   const post = await getPost(c.env, c.req.param("id"), admin);
   if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
-  const visibleCount = await countVisiblePosts(c.env, admin);
   const detailLabel = excerptFromMarkdown(post.content, 60) || "（图片动态）";
   const description =
     excerptFromMarkdown(post.content) || settings.site_description || "图片动态";
@@ -324,15 +306,6 @@ pages.get("/post/:id", async (c) => {
           ← 返回首页
         </a>
         <span class="tm-detail-actions">
-          {visibleCount > 1 ? (
-            <a
-              class="tm-random-link"
-              href={`/random?exclude=${encodeURIComponent(post.id)}`}
-              aria-label="随机查看另一条动态"
-            >
-              🎲 随机一条
-            </a>
-          ) : null}
           {admin ? (
             <>
               <a class="tm-detail-admin-link" href={`/admin/posts/${post.id}/edit`}>
@@ -625,7 +598,13 @@ pages.get("/admin", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const locateId = c.req.query("locate") ?? null;
-  const { posts } = await listPosts(c.env, null, 50, true);
+  // Admin search (21.2): backend only, private included. Visitors
+  // have no search entry or route; unauthenticated already redirected.
+  const keyword = normalizeSearchKeyword(c.req.query("q"));
+  const searchCursor = c.req.query("cursor") ?? null;
+  const { posts, nextCursor: searchNext } = keyword
+    ? await searchPosts(c.env, keyword, searchCursor, 50)
+    : { ...(await listPosts(c.env, null, 50, true)), nextCursor: null };
   return c.html(
     <Layout
       settings={settings}
@@ -644,8 +623,31 @@ pages.get("/admin", async (c) => {
         <section class="card border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">已发布动态</h2>
+            <form method="get" action="/admin" class="tm-admin-search" role="search">
+              <label class="sr-only" for="admin-search-q">搜索动态</label>
+              <input
+                id="admin-search-q"
+                name="q"
+                type="search"
+                maxlength={100}
+                value={keyword}
+                placeholder="搜索自己的动态（含仅自己可见）"
+                class="input input-bordered tm-admin-search-input"
+              />
+              <button type="submit" class="btn btn-outline min-h-11">搜索</button>
+              {keyword ? (
+                <a class="btn btn-ghost min-h-11" href="/admin">清除</a>
+              ) : null}
+            </form>
+            {keyword ? (
+              <p class="text-sm opacity-60" aria-live="polite">
+                「{keyword}」共找到 {posts.length} 条{searchNext ? "（还有更多）" : ""}
+              </p>
+            ) : null}
             {posts.length === 0 ? (
-              <p class="opacity-60">还没有已发布的动态。</p>
+              <p class="opacity-60">
+                {keyword ? `没有找到包含「${keyword}」的动态。` : "还没有已发布的动态。"}
+              </p>
             ) : (
               <ul class="divide-y divide-base-300">
                 {posts.map((p) => {
@@ -665,6 +667,10 @@ pages.get("/admin", async (c) => {
                           {p.media.length ? ` · ${p.media.length} 张图片` : ""}
                           {p.visibility === "private" ? " · 仅自己可见" : ""}
                           {p.pinned_at ? " · 置顶" : ""}
+                          {moodOption(p.mood)
+                            ? ` · ${moodOption(p.mood)!.icon} ${moodOption(p.mood)!.label}`
+                            : ""}
+                          {p.city ? ` · 📍 ${p.city}` : ""}
                         </span>
                       </div>
                       <div class="flex flex-wrap gap-1">
@@ -697,6 +703,14 @@ pages.get("/admin", async (c) => {
                 })}
               </ul>
             )}
+            {keyword && searchNext ? (
+              <a
+                class="btn btn-ghost min-h-11"
+                href={`/admin?q=${encodeURIComponent(keyword)}&cursor=${encodeURIComponent(searchNext)}`}
+              >
+                下一页结果
+              </a>
+            ) : null}
           </div>
         </section>
 
@@ -1077,6 +1091,8 @@ interface EditorInitial {
     content: string;
     visibility: string;
     pinned: boolean;
+    mood: string | null;
+    city: string | null;
     /** Epoch ms; the editor prefills the 动态日期 input from this. */
     created_at: number;
     media: { id: string; url: string; display_size: number | null; thumb_size: number | null }[];
@@ -1139,6 +1155,7 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               <div id="write-preview" class="tm-markdown tm-write-preview" aria-live="polite"></div>
             </div>
           </div>
+          <p class="tm-embed-hint text-sm opacity-70" id="embed-hint" aria-live="polite" hidden></p>
 
           <div>
             <span class="tm-label">图片（最多 12 张，可拖入或粘贴）</span>
@@ -1194,6 +1211,48 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
                 ? "已预填原动态日期；清除后保存将改为现在。动态会按这个日期进入时间线与日期分组。"
                 : "补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。"}
             </p>
+          </div>
+
+          <div>
+            <span class="tm-label" id="editor-mood-label">心情 / 天气（可选）</span>
+            <div class="tm-mood-row" role="group" aria-labelledby="editor-mood-label">
+              {MOOD_OPTIONS.map((option) => (
+                <button
+                  type="button"
+                  class={`tm-mood-option${initial.post?.mood === option.value ? " is-active" : ""}`}
+                  data-mood-option={option.value}
+                  aria-pressed={initial.post?.mood === option.value ? "true" : "false"}
+                >
+                  <span aria-hidden="true">{option.icon}</span> {option.label}
+                </button>
+              ))}
+            </div>
+            <p class="mt-1 text-sm opacity-70">点选一个小标记显示在卡片时间旁，再点一次取消；不选不显示。</p>
+          </div>
+
+          <div>
+            <label class="tm-label" for="editor-city">地点 · 城市（可选）</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                id="editor-city"
+                name="city"
+                type="text"
+                maxlength={30}
+                value={initial.post?.city ?? ""}
+                placeholder="如：武汉"
+                autocomplete="off"
+                class="tm-input tm-city-input"
+                aria-describedby="editor-city-hint"
+              />
+              <button type="button" class="tm-btn tm-btn-secondary" id="editor-locate">
+                📍 定位到城市
+              </button>
+            </div>
+            <p class="mt-1 text-sm opacity-70" id="editor-city-hint">
+              只保存城市名，不保存坐标、区县或街道。点「定位到城市」后，浏览器坐标会直接发送给
+              BigDataCloud 换取城市名，本站服务器不接收、不保存坐标；也可以直接手填或留空。
+            </p>
+            <p class="mt-1 text-sm" id="editor-city-status" aria-live="polite"></p>
           </div>
 
           <div>
@@ -1264,6 +1323,8 @@ pages.get("/admin/posts/:id/edit", async (c) => {
           content: post.content,
           visibility: post.visibility,
           pinned: post.pinned_at !== null && post.pinned_at !== undefined,
+          mood: post.mood ?? null,
+          city: post.city ?? null,
           created_at: post.created_at,
           media: post.media.map((m) => {
             const resolved = resolveVersions(m);

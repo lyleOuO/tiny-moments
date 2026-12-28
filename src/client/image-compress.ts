@@ -17,6 +17,8 @@
  * probe; animated images keep only their first frame, with a warning.
  */
 
+import { placeholderFromPixels } from "../lib/placeholder";
+
 export const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
 export const MAX_ORIGINAL_SIDE = 12000;
 export const MAX_ORIGINAL_PIXELS = 50_000_000;
@@ -55,6 +57,8 @@ export interface CompressedImage {
   originalHeight: number;
   format: "webp";
   warnings: string[];
+  /** LQIP 4x3 colour grid hex (21.1); null when sampling failed. */
+  placeholder: string | null;
 }
 
 export interface SiteAsset {
@@ -746,9 +750,32 @@ export async function compressImage(
       );
     }
 
+    // LQIP placeholder (21.1): average a 4x3 colour grid from the
+    // thumb canvas; failure just means the neutral-block fallback.
+    let placeholder: string | null = null;
+    try {
+      const ctx = thumbCanvas.getContext("2d", { willReadFrequently: true });
+      if (ctx) {
+        const pixels = ctx.getImageData(
+          0,
+          0,
+          thumbDims.width,
+          thumbDims.height,
+        ).data;
+        placeholder = placeholderFromPixels(
+          pixels,
+          thumbDims.width,
+          thumbDims.height,
+        );
+      }
+    } catch {
+      placeholder = null;
+    }
+
     return {
       display,
       thumb,
+      placeholder,
       width: displayDims.width,
       height: displayDims.height,
       thumbWidth: thumbDims.width,

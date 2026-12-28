@@ -5,6 +5,7 @@ import {
   visibleImageCount,
 } from "../lib/feed-layout";
 import { resolveVersions } from "../lib/images";
+import { placeholderBackground } from "../lib/placeholder";
 import { mediaUrls, type PostWithMedia } from "../services/store";
 import type { MediaRow } from "../types";
 
@@ -99,6 +100,7 @@ export function ImageGrid(props: { post: PostWithMedia; detail?: boolean }) {
           );
         }
         const img = cellImage(m, detail, total);
+        const lqip = placeholderBackground(m.placeholder);
         const first = detail && index === 0;
         const isOverflowCell = overflow > 0 && index === visible - 1;
         return (
@@ -115,7 +117,13 @@ export function ImageGrid(props: { post: PostWithMedia; detail?: boolean }) {
                   : `查看第 ${index + 1} 张图片`
             }
           >
+            <span
+              class="tm-lqip"
+              aria-hidden="true"
+              style={lqip ? `background-image:${lqip}` : undefined}
+            ></span>
             <img
+              class="tm-lqip-img"
               src={img.src}
               srcset={img.srcset}
               sizes={img.sizes}

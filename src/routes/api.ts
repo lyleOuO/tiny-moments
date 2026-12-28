@@ -8,7 +8,17 @@ import {
 } from "../lib/images";
 import { normalizeAppearance } from "../lib/appearance";
 import { canUndoDelete, deleteUndoUntil, DELETE_UNDO_WINDOW_MS } from "../lib/enhancements";
+import {
+  classifyEmbedUrl,
+  embedPlayerUrl,
+  formatDuration,
+  isAllowedCoverUrl,
+  type EmbedMeta,
+  type EmbedRef,
+} from "../lib/embeds";
 import { renderMarkdown } from "../lib/markdown";
+import { parseCity, parseMood } from "../lib/post-meta";
+import { normalizePlaceholder } from "../lib/placeholder";
 import {
   decodeCursor,
   monthRange,
@@ -94,6 +104,12 @@ interface PostInput {
   /** Pinned state (2026-12-29); omitted = unpinned on create, keep on edit. */
   pinned: boolean;
   pinnedProvided: boolean;
+  /** Mood/weather preset (21.13); omitted keeps on edit. */
+  mood: string | null;
+  moodProvided: boolean;
+  /** City-level location (21.14); omitted keeps on edit. */
+  city: string | null;
+  cityProvided: boolean;
 }
 
 function parseMediaIds(body: Record<string, unknown>): string[] | null {
@@ -153,6 +169,14 @@ function validatePostInput(
   if (pinnedRaw !== undefined && typeof pinnedRaw !== "boolean") {
     return { error: "置顶状态只能是 true 或 false。" };
   }
+  // Coordinates are never accepted (21.14): city name only.
+  for (const key of ["lat", "lng", "latitude", "longitude", "coordinates", "coord"]) {
+    if (key in body) return { error: "地点只接受城市名（city），不接受坐标。" };
+  }
+  const mood = parseMood(body.mood, "mood" in body);
+  if (!mood.ok) return { error: mood.error };
+  const city = parseCity(body.city, "city" in body);
+  if (!city.ok) return { error: city.error };
   return {
     title,
     titleProvided: titleRaw !== undefined,
@@ -165,6 +189,10 @@ function validatePostInput(
     visibilityProvided: visibilityRaw !== undefined,
     pinned: pinnedRaw === true,
     pinnedProvided: pinnedRaw !== undefined,
+    mood: mood.mood,
+    moodProvided: mood.provided,
+    city: city.city,
+    cityProvided: city.provided,
   };
 }
 
@@ -181,6 +209,8 @@ async function requestHash(input: PostInput): Promise<string> {
       post_date: input.postDate,
       visibility: input.visibility,
       pinned: input.pinned,
+      mood: input.mood,
+      city: input.city,
     }),
   );
 }
@@ -209,6 +239,20 @@ async function hashMatches(input: PostInput, stored: string | null): Promise<boo
       }),
     );
     if (stored === noPinned) return true;
+  }
+  // Pre-mood/city hash shape: replays without either field still match.
+  if (input.mood === null && input.city === null) {
+    const noMeta = await sha256Hex(
+      JSON.stringify({
+        title: input.title,
+        content: input.content,
+        media_ids: input.mediaIds,
+        post_date: input.postDate,
+        visibility: input.visibility,
+        pinned: input.pinned,
+      }),
+    );
+    if (stored === noMeta) return true;
   }
   // Legacy hashes predate post_date/visibility; only honour them for
   // undated public posts (the only shape they could have described).
@@ -287,8 +331,8 @@ function pendingMediaInsert(
     `INSERT INTO media (id, post_id, r2_key, mime_type, file_size, sort_order, created_at,
                         thumb_key, display_key, format, width, height,
                         thumb_width, thumb_height, display_size, thumb_size,
-                        status, upload_idempotency_key, upload_fingerprint, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
+                        status, upload_idempotency_key, upload_fingerprint, updated_at, placeholder)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?)`,
   ).bind(
     pending.id,
     postId,
@@ -309,6 +353,7 @@ function pendingMediaInsert(
     pending.upload_idempotency_key,
     pending.upload_fingerprint,
     now,
+    pending.placeholder ?? null,
   );
 }
 
@@ -455,8 +500,8 @@ async function handleCreatePost(
   const statements = [
     c.env.DB.prepare(
       `INSERT INTO posts (id, title, content, created_at, updated_at, visibility, pinned_at,
-                          publish_idempotency_key, publish_request_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                          publish_idempotency_key, publish_request_hash, mood, city)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       postId,
       input.title,
@@ -467,6 +512,8 @@ async function handleCreatePost(
       input.pinned ? now : null,
       input.idempotencyKey,
       hash,
+      input.mood,
+      input.city,
     ),
     ...input.mediaIds.flatMap((id, index) => {
       const row = resolved.pending.get(id)!;
@@ -521,7 +568,7 @@ async function handleUpdatePost(
   const now = Date.now();
   const statements = [
     c.env.DB.prepare(
-      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ?, pinned_at = ? WHERE id = ?",
+      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ?, pinned_at = ?, mood = ?, city = ? WHERE id = ?",
     ).bind(
       input.titleProvided ? input.title : existing.title,
       input.content,
@@ -543,6 +590,8 @@ async function handleUpdatePost(
         : input.pinned
           ? (existing.pinned_at ?? now)
           : null,
+      input.moodProvided ? input.mood : (existing.mood ?? null),
+      input.cityProvided ? input.city : (existing.city ?? null),
       postId,
     ),
     // Flipping visibility bumps media version stamps so image URLs
@@ -753,6 +802,7 @@ function uploadResult(row: {
     thumb_height: row.thumb_height,
     display_size: row.display_size,
     thumb_size: row.thumb_size,
+    placeholder: (row as { placeholder?: string | null }).placeholder ?? null,
   };
 }
 
@@ -812,6 +862,7 @@ async function handleUploadMedia(
     typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128
       ? keyRaw.trim()
       : newId();
+  const placeholder = normalizePlaceholder(form.get("placeholder"));
   const fingerprintRaw = form.get("fingerprint");
   const declaredFingerprint =
     typeof fingerprintRaw === "string" && /^[0-9a-fA-F]{64}$/.test(fingerprintRaw)
@@ -891,8 +942,8 @@ async function handleUploadMedia(
       `INSERT INTO pending_uploads (id, r2_key, mime_type, file_size, created_at, expires_at,
                                     thumb_key, display_key, format, width, height,
                                     thumb_width, thumb_height, display_size, thumb_size,
-                                    status, upload_idempotency_key, upload_fingerprint, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
+                                    status, upload_idempotency_key, upload_fingerprint, updated_at, placeholder)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?)`,
     )
       .bind(
         imageId,
@@ -914,6 +965,7 @@ async function handleUploadMedia(
         idempotencyKey,
         fingerprint,
         now,
+        placeholder,
       )
       .run();
   } catch (error) {
@@ -945,6 +997,7 @@ async function handleUploadMedia(
     thumb_size: thumb.size,
     thumb_url: `/media/${imageId}/thumb`,
     display_url: `/media/${imageId}/display`,
+    placeholder,
   };
   return ok(c, opts.wrapMedia ? { media: result } : result, 201);
 }
@@ -1019,6 +1072,175 @@ api.post("/preview", requireAdminApi, async (c) => {
 
 /** Run maintenance: expired staging, deleting/failed cleanup, orphans. */
 api.post("/cleanup", requireAdminApi, async (c) => ok(c, await runCleanup(c.env)));
+
+
+// ------------------------------------------------- embed cards (21.19/20)
+// Metadata proxy for NetEase song / Bilibili video cards. Fixed
+// whitelist hosts only (no arbitrary URL fetch = no SSRF), short
+// links are resolved with the landing host re-validated, results
+// are cached in-isolate, and every failure degrades to a placeholder
+// card client-side. This endpoint only ever returns public external
+// metadata for an id the caller already has; it never touches posts,
+// so private-post links cannot leak through it.
+
+const embedMetaCache = new Map<string, { at: number; meta: EmbedMeta | null }>();
+const EMBED_META_TTL_MS = 60 * 60 * 1000;
+
+async function fetchJsonWithTimeout(
+  url: string,
+  extraHeaders: Record<string, string> = {},
+): Promise<unknown | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        accept: "application/json",
+        "user-agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        ...extraHeaders,
+      },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function coverOrNull(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  const https = raw.replace(/^http:\/\//, "https://");
+  return isAllowedCoverUrl(https) ? https : null;
+}
+
+async function fetchEmbedMeta(ref: EmbedRef): Promise<EmbedMeta | null> {
+  if (!ref.id) return null;
+  const cacheKey = `${ref.type}:${ref.id}:${ref.page ?? 1}`;
+  const cached = embedMetaCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < EMBED_META_TTL_MS) return cached.meta;
+  let meta: EmbedMeta | null = null;
+  if (ref.type === "netease-song") {
+    const data = (await fetchJsonWithTimeout(
+      `https://music.163.com/api/song/detail/?id=${encodeURIComponent(ref.id)}&ids=%5B${encodeURIComponent(ref.id)}%5D`,
+    )) as { songs?: Record<string, unknown>[] } | null;
+    const song = data?.songs?.[0];
+    if (song && typeof song.name === "string" && song.name) {
+      const artists = Array.isArray(song.artists)
+        ? song.artists
+            .map((a) =>
+              a && typeof a === "object" && typeof (a as { name?: unknown }).name === "string"
+                ? (a as { name: string }).name
+                : "",
+            )
+            .filter(Boolean)
+            .join(" / ")
+        : "";
+      const album =
+        song.album && typeof song.album === "object"
+          ? (song.album as Record<string, unknown>)
+          : null;
+      meta = {
+        title: song.name,
+        subtitle: artists ? `${artists} · 网易云音乐` : "网易云音乐",
+        cover: coverOrNull(album?.picUrl ?? album?.blurPicUrl),
+        duration:
+          typeof song.duration === "number"
+            ? formatDuration(song.duration / 1000)
+            : null,
+      };
+    }
+  } else {
+    const query = ref.id.startsWith("BV")
+      ? `bvid=${encodeURIComponent(ref.id)}`
+      : `aid=${encodeURIComponent(ref.id.slice(2))}`;
+    const data = (await fetchJsonWithTimeout(
+      `https://api.bilibili.com/x/web-interface/view?${query}`,
+      { referer: "https://www.bilibili.com/" },
+    )) as { code?: number; data?: Record<string, unknown> } | null;
+    const video = data?.code === 0 ? data.data : null;
+    if (video && typeof video.title === "string" && video.title) {
+      const owner =
+        video.owner && typeof video.owner === "object"
+          ? (video.owner as Record<string, unknown>)
+          : null;
+      const pages = Array.isArray(video.pages) ? video.pages : [];
+      const part = pages[(ref.page ?? 1) - 1] as Record<string, unknown> | undefined;
+      const partTitle =
+        part && typeof part.part === "string" && part.part && pages.length > 1
+          ? ` · ${part.part}`
+          : "";
+      meta = {
+        title: `${video.title}${partTitle}`,
+        subtitle:
+          typeof owner?.name === "string" && owner.name
+            ? `${owner.name} · 哔哩哔哩`
+            : "哔哩哔哩",
+        cover: coverOrNull(video.pic),
+        duration:
+          typeof (part?.duration ?? video.duration) === "number"
+            ? formatDuration((part?.duration ?? video.duration) as number)
+            : null,
+      };
+    }
+  }
+  embedMetaCache.set(cacheKey, { at: Date.now(), meta });
+  return meta;
+}
+
+/** Resolve an official short link; landing must re-classify as embed. */
+async function resolveShortEmbed(ref: EmbedRef): Promise<EmbedRef | null> {
+  try {
+    const res = await fetch(ref.url, {
+      method: "GET",
+      redirect: "manual",
+      headers: { "user-agent": "TinyMoments/1.5" },
+      signal: AbortSignal.timeout(2500),
+    });
+    const location = res.headers.get("location");
+    if (!location) return null;
+    const landed = new URL(location, ref.url).toString();
+    const resolved = classifyEmbedUrl(landed);
+    if (!resolved || resolved.short || resolved.type !== ref.type) return null;
+    return { ...resolved, url: ref.url };
+  } catch {
+    return null;
+  }
+}
+
+api.get("/embeds/meta", async (c) => {
+  const urlRaw = c.req.query("url") ?? "";
+  let ref = classifyEmbedUrl(urlRaw);
+  if (!ref) return fail(c, 400, "invalid_input", "不是支持的歌曲/视频链接。");
+  if (ref.short) {
+    const resolved = await resolveShortEmbed(ref);
+    if (!resolved) {
+      return ok(c, {
+        type: ref.type,
+        id: null,
+        url: ref.url,
+        title: null,
+        subtitle: null,
+        cover: null,
+        duration: null,
+        player_url: null,
+      });
+    }
+    ref = resolved;
+  }
+  const meta = await fetchEmbedMeta(ref);
+  c.header("cache-control", "public, max-age=3600");
+  return ok(c, {
+    type: ref.type,
+    id: ref.id,
+    page: ref.page ?? 1,
+    url: ref.url,
+    title: meta?.title ?? null,
+    subtitle: meta?.subtitle ?? null,
+    cover: meta?.cover ?? null,
+    duration: meta?.duration ?? null,
+    player_url: embedPlayerUrl(ref),
+  });
+});
 
 // ---------------------------------------------------------------- settings
 

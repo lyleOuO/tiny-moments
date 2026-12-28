@@ -9,16 +9,10 @@ import {
   deleteUndoUntil,
   editorCountLabel,
   onThisDayMonthDays,
-  randomOffset,
   yearsAgoLabel,
 } from "../src/lib/enhancements";
 import { zonedDayRange } from "../src/lib/util";
-import {
-  countVisiblePosts,
-  finalizeExpiredDeletes,
-  getRandomPostId,
-  listOnThisDay,
-} from "../src/services/store";
+import { finalizeExpiredDeletes, listOnThisDay } from "../src/services/store";
 import type { Env } from "../src/types";
 
 function makeEnv() {
@@ -166,25 +160,16 @@ describe("21.7 on this day", () => {
   });
 });
 
-describe("21.8 random post", () => {
-  it("visitor pool excludes private/deleted; exclude avoids repeat", async () => {
-    const { env } = makeEnv();
-    expect(await countVisiblePosts(env, false)).toBe(5);
-    expect(await countVisiblePosts(env, true)).toBe(6);
-    for (let i = 0; i < 30; i++) {
-      const id = await getRandomPostId(env, false, "last-year");
-      expect(id).not.toBe("secret-day");
-      expect(id).not.toBe("gone-day");
-      expect(id).not.toBe("last-year");
-      expect(id).not.toBeNull();
-    }
-    expect(randomOffset(5, 0)).toBe(0);
-    expect(randomOffset(5, 0.999)).toBe(4);
-    expect(randomOffset(0, 0.5)).toBe(0);
+describe("21.8 random post (removed 2026-12-29 by user request)", () => {
+  it("no entry, no /random route, no random code remains", () => {
     const pages = readFileSync("src/routes/pages.tsx", "utf8");
-    expect(pages).toContain('pages.get("/random"');
-    expect(pages).toContain("随机一条");
-    expect(pages).toContain("exclude=");
+    expect(pages).not.toContain('pages.get("/random"');
+    expect(pages).not.toContain("随机一条");
+    expect(pages).not.toContain("tm-random-link");
+    const store = readFileSync("src/services/store.ts", "utf8");
+    expect(store).not.toContain("getRandomPostId");
+    const enhancements = readFileSync("src/lib/enhancements.ts", "utf8");
+    expect(enhancements).not.toContain("randomOffset");
   });
 });
 

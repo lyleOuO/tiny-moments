@@ -15,6 +15,25 @@ import { fetch } from "scripting"
 
 export type Visibility = "public" | "private"
 
+/** 心情/天气预设（PRD 21.13），与网页端枚举一致；null 表示不选。 */
+export const MOOD_OPTIONS = [
+  { value: "sunny", icon: "☀️", label: "晴" },
+  { value: "cloudy", icon: "⛅", label: "多云" },
+  { value: "overcast", icon: "☁️", label: "阴" },
+  { value: "rain", icon: "🌧️", label: "雨" },
+  { value: "snow", icon: "❄️", label: "雪" },
+  { value: "happy", icon: "😊", label: "开心" },
+  { value: "calm", icon: "🍃", label: "平静" },
+  { value: "tired", icon: "😮‍💨", label: "疲惫" },
+  { value: "miss", icon: "🌙", label: "想念" },
+  { value: "love", icon: "💗", label: "心动" },
+] as const
+
+export function moodLabel(value: string | null): string | null {
+  const found = MOOD_OPTIONS.find((o) => o.value === value)
+  return found ? `${found.icon} ${found.label}` : null
+}
+
 export type PostImage = {
   id: string
   thumbUrl: string | null
@@ -33,6 +52,9 @@ export type Post = {
   visibility: Visibility
   pinned: boolean
   pinnedAt: string | null
+  mood: string | null
+  /** 城市名（只到市，PRD 21.14）；永不含坐标 */
+  city: string | null
   createdAt: string
   updatedAt: string | null
   images: PostImage[]
@@ -68,6 +90,8 @@ export type PostPayload = {
   mediaIds: string[]
   visibility: Visibility
   pinned: boolean
+  mood: string | null
+  city: string | null
   /** 补发日期 ISO 8601；undefined 表示用服务端当前时间（新建）或不改（编辑时仍会传原值） */
   dateIso?: string
   /** 编辑乐观锁基准（原动态 updated_at） */
@@ -194,6 +218,8 @@ function normalizePost(raw: unknown): Post | null {
     visibility: r.visibility === "private" ? "private" : "public",
     pinned: r.pinned === true || r.pinned_at !== null && r.pinned_at !== undefined,
     pinnedAt: asIsoDate(r.pinned_at),
+    mood: asString(r.mood),
+    city: asString(r.city),
     createdAt: asIsoDate(r.created_at) ?? "",
     updatedAt: asIsoDate(r.updated_at),
     images,
@@ -339,6 +365,8 @@ export class ApiClient {
       media_ids: payload.mediaIds,
       visibility: payload.visibility,
       pinned: payload.pinned,
+      mood: payload.mood,
+      city: payload.city,
     }
     if (payload.dateIso) {
       // 两种字段口径同值提交（见文件头说明）
