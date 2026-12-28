@@ -1,3 +1,4 @@
+// @ts-expect-error node types not installed; vitest runs on Node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
