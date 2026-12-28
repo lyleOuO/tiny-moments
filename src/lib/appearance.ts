@@ -172,5 +172,5 @@ function varBlock(vars: AppearanceVars): string {
  */
 export function appearanceCss(appearance: AppearanceSettings): string {
   const { light, dark } = appearanceVars(appearance);
-  return `:root{${varBlock(light)}}:root[data-theme="dark"]{${varBlock(dark)}}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${varBlock(dark)}}}`;
+  return `:root{${varBlock(light)}}@media (prefers-color-scheme:dark){:root{${varBlock(dark)}}}`;
 }

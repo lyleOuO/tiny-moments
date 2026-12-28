@@ -23,11 +23,6 @@ import { decodePhotoCursor, formatCardTime } from "../src/lib/util";
 import { listPhotos, type PostWithMedia } from "../src/services/store";
 import { CoverProfile } from "../src/components/cover-profile";
 import { cardNavigationHref } from "../src/client/app";
-import {
-  effectiveTheme,
-  nextThemeChoice,
-  normalizeThemeChoice,
-} from "../src/client/theme";
 import type { Env, MediaRow, SiteSettings } from "../src/types";
 
 const settings: SiteSettings = {
@@ -168,38 +163,28 @@ describe("appearance settings (2026-12-29)", () => {
     ).toBe("#be123c");
   });
 
-  it("layout injects primary site-wide; footer capsule 照片墙/明暗/登录", async () => {
+  it("layout injects primary site-wide; footer two lines, no capsule", async () => {
     const html = await Layout({
       settings: {
         ...settings,
         appearance: { primary: "#be123c" },
       },
       kind: "public",
-      isAdmin: false,
       meta: { title: "t", description: "d" },
       children: "x",
     }).toString();
     expect(html).not.toContain("--tm-veil");
     expect(html).not.toContain("--tm-panel");
     expect(html).toContain("--tm-primary:#be123c");
-    expect(html).toContain("tm-footer-capsule");
-    expect(html).toContain("data-theme-cycle");
-    expect(html).toContain('href="/photos"');
-    expect(html).toContain("照片墙");
-    expect(html).toContain('href="/login"');
+    // Footer capsule removed 2026-12-29: intro + powered-by only.
+    expect(html).not.toContain("tm-footer-capsule");
+    expect(html).not.toContain("data-theme-cycle");
+    expect(html).not.toContain("/dist/theme-");
+    expect(html).not.toContain('href="/photos"');
+    expect(html).not.toContain('href="/login"');
     expect(html).toContain("记录日常的小瞬间");
     expect(html).toContain("https://www.cloudflare.com");
     expect(html).toContain("https://muse.ai");
-
-    const adminHtml = await Layout({
-      settings,
-      kind: "public",
-      isAdmin: true,
-      meta: { title: "t", description: "d" },
-      children: "x",
-    }).toString();
-    expect(adminHtml).toContain('href="/admin"');
-    expect(adminHtml).toContain("管理后台（已登录）");
   });
 
   it("admin 站点 section: primary presets/preview/reset only, no sliders/background; save endpoint exists", () => {
@@ -456,6 +441,17 @@ describe("WeChat-style cover + whole-card detail click (2026-12-29)", () => {
     expect(html).toContain('class="tm-cover"');
     expect(html).toContain('class="tm-cover-identity"');
     expect(html).toContain('class="tm-avatar"');
+    // Avatar = admin entry (anon -> /login), image count -> /photos.
+    expect(html).toContain('class="tm-avatar-link"');
+    expect(html).toContain('href="/login"');
+    expect(html).toContain('aria-label="登录"');
+    expect(html).toContain('href="/photos"');
+    expect(html).toContain('aria-label="照片墙，共 15 张图片"');
+    const adminHtml = await CoverProfile({
+      settings, postCount: 6, imageCount: 15, latestAt: null, isAdmin: true,
+    }).toString();
+    expect(adminHtml).toContain('href="/admin"');
+    expect(adminHtml).toContain('aria-label="管理后台"');
     const css = readFileSync("src/styles/app.css", "utf8");
     expect(css).toContain("width: 100vw");
     expect(css).toContain("margin-left: calc(50% - 50vw)");
@@ -503,24 +499,8 @@ describe("Weibo-style photo album groups (2026-12-29)", () => {
   });
 });
 
-describe("footer theme switch (2026-12-29)", () => {
-  it("choice normalization + effective scheme", () => {
-    expect(normalizeThemeChoice("light")).toBe("light");
-    expect(normalizeThemeChoice("dark")).toBe("dark");
-    expect(normalizeThemeChoice("system")).toBe("system");
-    expect(normalizeThemeChoice(null)).toBe("system");
-    expect(normalizeThemeChoice("garbage")).toBe("system");
-    expect(effectiveTheme("system", true)).toBe("dark");
-    expect(effectiveTheme("system", false)).toBe("light");
-    expect(effectiveTheme("light", true)).toBe("light");
-    expect(effectiveTheme("dark", false)).toBe("dark");
-    // Capsule cycle: 浅色 → 深色 → 跟随系统 → 浅色.
-    expect(nextThemeChoice("light")).toBe("dark");
-    expect(nextThemeChoice("dark")).toBe("system");
-    expect(nextThemeChoice("system")).toBe("light");
-  });
-
-  it("centered three-line footer: intro, powered-by, three-icon capsule", async () => {
+describe("footer two lines + system dark (2026-12-29 capsule removed)", () => {
+  it("centered intro + powered-by only; dark follows system via media query", async () => {
     const html = await Layout({
       settings,
       kind: "public",
@@ -528,41 +508,26 @@ describe("footer theme switch (2026-12-29)", () => {
       children: "x",
     }).toString();
     expect(html).toContain("记录日常的小瞬间");
-    expect(html).toContain("由");
     expect(html).toContain("https://www.cloudflare.com");
     expect(html).toContain("https://muse.ai");
     expect(html).toContain("驱动");
-    expect(html).toContain('href="/photos"');
-    expect(html).toContain('class="tm-footer-capsule"');
-    expect(html).toContain("data-theme-cycle");
-    expect(html).toContain("tm-theme-icon-light");
-    expect(html).toContain("tm-theme-icon-dark");
-    expect(html).toContain("tm-theme-icon-system");
-    expect(html).toContain('aria-label="明暗模式：跟随系统，点击切换为浅色"');
-    expect(html).toContain('aria-label="照片墙"');
-    expect(html).toContain('aria-label="登录"');
-    expect(html).not.toContain("data-theme-choice");
-    expect(html).not.toContain("tm-theme-switch");
-    // Order: intro < powered-by < capsule （照片墙 < 明暗 < 登录）.
-    expect(html).not.toContain("tm-footer-links");
+    expect(html).not.toContain("tm-footer-capsule");
+    expect(html).not.toContain("data-theme-cycle");
+    expect(html).not.toContain("tm-theme-icon");
+    expect(html).not.toContain("/dist/theme-");
     expect(html.indexOf("tm-footer-intro")).toBeLessThan(html.indexOf("tm-footer-powered"));
-    expect(html.indexOf("tm-footer-powered")).toBeLessThan(html.indexOf("tm-footer-capsule"));
-    expect(html.indexOf('href="/photos"')).toBeLessThan(html.indexOf("data-theme-cycle"));
-    expect(html.indexOf("data-theme-cycle")).toBeLessThan(html.indexOf('href="/login"'));
-    expect(html.match(/href="\/photos"/g)).toHaveLength(1);
-    expect(html.match(/href="\/login"/g)).toHaveLength(1);
-    expect(html).toMatch(/<script src="\/dist\/theme-[A-Za-z0-9]+\.js"><\/script>/);
-    expect(html.indexOf("/dist/theme-")).toBeLessThan(html.indexOf("</head>"));
     const css = readFileSync("src/styles/app.css", "utf8");
-    expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain(':root:not([data-theme="light"])');
-    expect(css).toContain(".tm-footer-capsule");
-    expect(css).toMatch(/\.tm-footer-capsule-btn \{[^}]*height: 44px/s);
-    expect(css).toContain(':root[data-theme="light"] .tm-theme-icon-light');
+    expect(css).toContain("@media (prefers-color-scheme: dark)");
+    expect(css).not.toContain("data-theme");
+    expect(css).not.toContain(".tm-footer-capsule");
     expect(css).toMatch(/\.tm-footer \{[^}]*align-items: center/);
     expect(css).toMatch(/\.tm-footer \{[^}]*text-align: center/);
+    expect(css).toContain(".tm-avatar-link");
+    expect(css).toContain(".tm-stat-link");
     const appearance = readFileSync("src/lib/appearance.ts", "utf8");
-    expect(appearance).toContain('[data-theme="dark"]');
-    expect(appearance).toContain(':root:not([data-theme="light"])');
+    expect(appearance).not.toContain("data-theme");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
+      "@media (prefers-color-scheme:dark){:root{",
+    );
   });
 });

@@ -33,7 +33,6 @@ const CLIENT_ENTRIES = [
   { key: "editor", file: "editor" },
   { key: "admin", file: "admin" },
   { key: "login", file: "login" },
-  { key: "theme", file: "theme" },
 ];
 
 function readManifest() {
@@ -46,7 +45,6 @@ function readManifest() {
     editorCss: "/dist/editor.css",
     adminJs: "/dist/admin.js",
     loginJs: "/dist/login.js",
-    themeJs: "/dist/theme.js",
     webpEncoderJs: "/dist/webp-encoder.js",
     webpWasm: "/dist/webp_enc.wasm",
     webpWasmSimd: "/dist/webp_enc_simd.wasm",
@@ -74,7 +72,6 @@ export const ASSETS = {
   editorCss: ${JSON.stringify(assets.editorCss)},
   adminJs: ${JSON.stringify(assets.adminJs)},
   loginJs: ${JSON.stringify(assets.loginJs)},
-  themeJs: ${JSON.stringify(assets.themeJs)},
   webpEncoderJs: ${JSON.stringify(assets.webpEncoderJs)},
   webpWasm: ${JSON.stringify(assets.webpWasm)},
   webpWasmSimd: ${JSON.stringify(assets.webpWasmSimd)},

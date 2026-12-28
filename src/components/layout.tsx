@@ -32,10 +32,6 @@ export function Layout(props: {
   kind: PageKind;
   /** The home page passes false: the cover/profile block replaces the header. */
   showHeader?: boolean;
-  /** Footer capsule login button switches 登录/管理后台 by session. */
-  isAdmin?: boolean;
-  /** Highlight the matching footer capsule button (photos page). */
-  footerCurrent?: "photos";
   children: Child;
 }) {
   const { settings, meta, kind } = props;
@@ -52,8 +48,9 @@ export function Layout(props: {
         />
         <title>{meta.title}</title>
         <meta name="description" content={meta.description} />
-        {/* Browser chrome follows the effective scheme; theme.js
-            (below) rewrites these to the chosen light/dark value. */}
+        {/* Browser chrome follows the system scheme (明暗跟随系统,
+            no manual switch — owner removed the footer capsule
+            2026-12-29); media-scoped theme-color needs no JS. */}
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f7" />
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161412" />
         {meta.noindex || kind !== "public" ? (
@@ -66,10 +63,6 @@ export function Layout(props: {
         <style
           dangerouslySetInnerHTML={{ __html: appearanceCss(settings.appearance) }}
         />
-        {/* Theme choice (light/system/dark, localStorage) applied
-            synchronously before first paint — same-origin bundle, so
-            CSP script-src 'self' needs no inline script or hash. */}
-        <script src={ASSETS.themeJs}></script>
         {kind === "public" ? (
           <noscript>
             <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible}"}</style>
@@ -114,87 +107,6 @@ export function Layout(props: {
             </a>{" "}
             驱动
           </p>
-          {/* Footer capsule (2026-12-29 owner correction): one pill
-              with three icon buttons — 照片墙 / 明暗模式 (click cycles
-              浅色→深色→跟随系统, icon follows current mode) / 登录状态
-              (未登录=登录图标→/login, 已登录=管理后台图标→/admin).
-              Current page's button is highlighted. */}
-          <div class="tm-footer-capsule" role="group" aria-label="照片墙、明暗模式与登录">
-            <a
-              class={`tm-footer-capsule-btn${props.footerCurrent === "photos" ? " is-current" : ""}`}
-              href="/photos"
-              aria-label="照片墙"
-              aria-current={props.footerCurrent === "photos" ? "page" : undefined}
-              title="照片墙"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="9" cy="9" r="2" />
-                <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
-              </svg>
-            </a>
-            <button
-              type="button"
-              class="tm-footer-capsule-btn"
-              data-theme-cycle
-              data-theme-current="system"
-              aria-label="明暗模式：跟随系统，点击切换为浅色"
-              title="明暗模式：跟随系统，点击切换为浅色"
-            >
-              <svg class="tm-theme-icon tm-theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-              </svg>
-              <svg class="tm-theme-icon tm-theme-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
-              </svg>
-              <svg class="tm-theme-icon tm-theme-icon-system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="12" rx="2" />
-                <path d="M8 20h8M12 16v4" />
-              </svg>
-            </button>
-            {kind === "login" ? (
-              <a
-                class="tm-footer-capsule-btn is-current"
-                href="/login"
-                aria-label="登录（当前页）"
-                aria-current="page"
-                title="登录"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                  <path d="m10 17 5-5-5-5" />
-                  <path d="M15 12H3" />
-                </svg>
-              </a>
-            ) : props.isAdmin || kind === "admin" || kind === "editor" ? (
-              <a
-                class={`tm-footer-capsule-btn${kind === "admin" || kind === "editor" ? " is-current" : ""}`}
-                href="/admin"
-                aria-label="管理后台（已登录）"
-                aria-current={kind === "admin" || kind === "editor" ? "page" : undefined}
-                title="管理后台"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-              </a>
-            ) : (
-              <a
-                class="tm-footer-capsule-btn"
-                href="/login"
-                aria-label="登录"
-                title="登录"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                  <path d="m10 17 5-5-5-5" />
-                  <path d="M15 12H3" />
-                </svg>
-              </a>
-            )}
-          </div>
         </footer>
         {kind === "public" ? (
           <>
@@ -244,12 +156,11 @@ export function Layout(props: {
   );
 }
 
-export function NotFoundPage(props: { settings: SiteSettings; isAdmin?: boolean }) {
+export function NotFoundPage(props: { settings: SiteSettings }) {
   return (
     <Layout
       settings={props.settings}
       kind="public"
-      isAdmin={props.isAdmin}
       meta={{
         title: `页面不存在 · ${props.settings.site_name}`,
         description: "这个页面不存在或已被删除。",

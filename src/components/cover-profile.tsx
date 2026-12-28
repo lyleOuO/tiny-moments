@@ -42,8 +42,12 @@ export function CoverProfile(props: {
   postCount: number;
   imageCount: number;
   latestAt: number | null;
+  /** Avatar is the admin entry (2026-12-29): /login or /admin. */
+  isAdmin?: boolean;
 }) {
   const { settings, postCount, imageCount, latestAt } = props;
+  const avatarHref = props.isAdmin ? "/admin" : "/login";
+  const avatarLabel = props.isAdmin ? "管理后台" : "登录";
   const initial = [...settings.site_name.trim()][0] ?? "T";
   return (
     <section class="tm-profile" aria-label={`${settings.site_name} 站点信息`}>
@@ -69,29 +73,41 @@ export function CoverProfile(props: {
               <p class="tm-cover-desc">{settings.site_description}</p>
             ) : null}
           </div>
-          {settings.avatar ? (
-            <img
-              class="tm-avatar"
-              src={settings.avatar.url}
-              width={settings.avatar.width}
-              height={settings.avatar.height}
-              alt={`${settings.site_name} 头像`}
-              decoding="async"
-            />
-          ) : (
-            <span class="tm-avatar tm-avatar-fallback" aria-hidden="true">
-              {initial}
-            </span>
-          )}
+          <a
+            class="tm-avatar-link"
+            href={avatarHref}
+            aria-label={avatarLabel}
+            title={avatarLabel}
+          >
+            {settings.avatar ? (
+              <img
+                class="tm-avatar"
+                src={settings.avatar.url}
+                width={settings.avatar.width}
+                height={settings.avatar.height}
+                alt=""
+                decoding="async"
+              />
+            ) : (
+              <span class="tm-avatar tm-avatar-fallback" aria-hidden="true">
+                {initial}
+              </span>
+            )}
+          </a>
         </div>
       </div>
       <div class="tm-profile-meta">
         <span class="tm-stat">
           <strong>{postCount}</strong>动态
         </span>
-        <span class="tm-stat">
+        <a
+          class="tm-stat tm-stat-link"
+          href="/photos"
+          aria-label={`照片墙，共 ${imageCount} 张图片`}
+          title="照片墙"
+        >
           <strong>{imageCount}</strong>图片
-        </span>
+        </a>
         <span class="tm-profile-updated">
           最近更新{" "}
           {latestAt !== null ? (

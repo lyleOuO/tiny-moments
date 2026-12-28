@@ -9,16 +9,20 @@ import { mediaUrls, type PostWithMedia } from "../services/store";
 import type { MediaRow } from "../types";
 
 /**
- * Image grid per PRD v1.4 sections 4.4 / 4.5 / 10.6: at most 3 images
- * are shown (1 large at natural ratio, 2 side by side, 3 in a row,
- * 1:1 cells); beyond 3 the third cell carries a "+N" overlay
- * (N = total - 3) and the remaining images exist only as hidden
- * lightbox anchors — no <img>, so no grid request fires for them —
- * while PhotoSwipe still browses all (max 12). Home loads thumb +
+ * Image grid per PRD v1.4 sections 4.4 / 4.5 / 10.6: feed/archive
+ * cards show at most 3 images (1 large at natural ratio, 2 side by
+ * side, 3 in a row, 1:1 cells); beyond 3 the third cell carries a
+ * "+N" overlay (N = total - 3) and the remaining images exist only
+ * as hidden lightbox anchors — no <img>, so no grid request fires
+ * for them — while PhotoSwipe still browses all (max 12).
+ * Detail page (2026-12-29 owner request): ALL images are shown
+ * (max 12, three-column square grid, no folding, no "+N"); a single
+ * image keeps its large natural ratio. Home loads thumb +
  * srcset/sizes lazily; detail loads display (first eager).
  * media-item / media-error class names are kept for app.ts.
  */
-function gridClass(total: number): string {
+function gridClass(total: number, detail: boolean): string {
+  if (detail && total > 1) return "tm-grid tm-grid-3 tm-grid-detail";
   const cols = gridColumnsForCount(total);
   return cols === 1 ? "tm-grid tm-grid-single" : `tm-grid tm-grid-${cols}`;
 }
@@ -34,7 +38,7 @@ interface CellImage {
 function cellImage(m: MediaRow, detail: boolean, total: number): CellImage {
   const resolved = resolveVersions(m);
   const urls = mediaUrls(m);
-  if (detail || resolved.legacy) {
+  if (resolved.legacy || (detail && total === 1)) {
     return {
       src: urls.displayUrl,
       width: resolved.width ?? undefined,
@@ -49,7 +53,7 @@ function cellImage(m: MediaRow, detail: boolean, total: number): CellImage {
       displayW && displayW > thumbW
         ? `${urls.thumbUrl} ${thumbW}w, ${urls.displayUrl} ${displayW}w`
         : `${urls.thumbUrl} ${thumbW}w`,
-    sizes: sizesForCount(total),
+    sizes: detail ? sizesForCount(3) : sizesForCount(total),
     width: resolved.thumbWidth ?? undefined,
     height: resolved.thumbHeight ?? undefined,
   };
@@ -73,11 +77,11 @@ export function ImageGrid(props: { post: PostWithMedia; detail?: boolean }) {
   const media = post.media;
   const total = media.length;
   if (total === 0) return null;
-  const visible = visibleImageCount(total);
-  const overflow = overflowImageCount(total);
+  const visible = detail ? total : visibleImageCount(total);
+  const overflow = detail ? 0 : overflowImageCount(total);
 
   return (
-    <div class={gridClass(total)} data-lightbox-group>
+    <div class={gridClass(total, detail)} data-lightbox-group>
       {media.map((m, index) => {
         if (index >= visible) {
           // Hidden lightbox anchor: carries display URL + dimensions for

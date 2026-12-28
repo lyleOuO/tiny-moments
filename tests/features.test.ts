@@ -120,7 +120,7 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
     expect(html).not.toContain('rel="canonical"');
     expect(html).not.toContain("生成长图");
   });
-  it("footer shows intro + driven-by lines with external links and 登录, 管理后台 when signed in", async () => {
+  it("footer shows intro + driven-by lines only (capsule removed 2026-12-29)", async () => {
     const anon = await Layout({
       settings, kind: "public",
       meta: { title: "T", description: "D" }, children: "x",
@@ -131,26 +131,16 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
     expect(anon).toContain('href="https://muse.ai"');
     expect(anon).toContain('target="_blank"');
     expect(anon).toContain('rel="noopener noreferrer"');
-    expect(anon).toContain('href="/login"');
-    const admin = await Layout({
-      settings, kind: "public", isAdmin: true,
-      meta: { title: "T", description: "D" }, children: "x",
-    }).toString();
-    expect(admin).toContain('href="/admin"');
-    expect(admin).toContain("管理后台");
+    expect(anon).not.toContain("tm-footer-capsule");
+    expect(anon).not.toContain('href="/login"');
+    expect(anon).not.toContain('href="/photos"');
     const login = await Layout({
       settings, kind: "login",
       meta: { title: "登录", description: "登录" }, children: "x",
     }).toString();
     expect(login).toContain("记录日常的小瞬间");
     expect(login).toContain('href="https://muse.ai"');
-    // Login page: capsule login button highlighted as current page.
-    expect(login).toContain('href="/login"');
-    expect(login).toContain("is-current");
-    expect(login).toContain('aria-label="登录（当前页）"');
-    expect(login).toContain('href="/photos"');
-    expect(login).toContain("tm-footer-capsule");
-    expect(login).toContain("data-theme-cycle");
+    expect(login).not.toContain("tm-footer-capsule");
     expect(login).toContain('name="robots" content="noindex, nofollow"');
   });
 });

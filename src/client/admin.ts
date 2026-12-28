@@ -211,11 +211,7 @@ if (appearanceForm) {
 
   const applyPreview = () => {
     const appearance = readAppearance();
-    const themeChoice = document.documentElement.dataset.theme;
-    const dark =
-      themeChoice === "dark" ||
-      (themeChoice !== "light" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const vars = appearanceVars(appearance)[dark ? "dark" : "light"];
     const root = document.documentElement.style;
     root.setProperty("--tm-primary", vars.primary);

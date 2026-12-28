@@ -137,39 +137,13 @@
     }
   }
 
-  /* Dark mode: system by default, manual light/system/dark switch in
-     the footer (2026-12-29 owner request; data-theme on <html> set
-     pre-paint by theme.js, stored in localStorage): flip the same
-     tokens, everything else —
+  /* Dark mode follows the system only (footer capsule + manual
+     switch removed 2026-12-29 at owner request): flip the same
+     tokens under prefers-color-scheme, everything else —
      public feed, admin daisyUI theme mapping, EasyMDE overrides —
      inherits. Body/muted text keep >= 4.5:1 on the dark background. */
-  :root[data-theme="dark"] {
-      color-scheme: dark;
-      --tm-bg: #161412;
-      --tm-surface: #201d1a;
-      --tm-surface-muted: #2a2622;
-      --tm-text: #ece7df;
-      --tm-text-muted: #a89f93;
-      --tm-border: #3a352f;
-      --tm-primary: #14b8a6;
-      --tm-primary-hover: #2dd4bf;
-      --tm-primary-soft: #123b36;
-      --tm-primary-text: #06231f;
-      --tm-danger: #f97066;
-      --tm-danger-hover: #fda29b;
-      --tm-danger-soft: #3a1d1a;
-      --tm-success: #32d583;
-      --tm-success-soft: #123527;
-      --tm-warning: #fdb022;
-      --tm-warning-soft: #3a2c10;
-      --tm-info: #84adff;
-      --tm-info-soft: #1c2b4a;
-      --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-      --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
-      --tm-card-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
-  }
   @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
+    :root {
       color-scheme: dark;
       --tm-bg: #161412;
       --tm-surface: #201d1a;
@@ -200,11 +174,8 @@
     -webkit-text-size-adjust: 100%;
     color-scheme: light;
   }
-  html[data-theme="dark"] {
-    color-scheme: dark;
-  }
   @media (prefers-color-scheme: dark) {
-    html:not([data-theme="light"]) {
+    html {
       color-scheme: dark;
     }
   }
@@ -276,10 +247,10 @@
     padding-top: var(--tm-space-4);
     padding-bottom: var(--tm-space-6);
   }
-  /* Centered three-line footer (PRD v1.5 4.8): intro line,
-     powered-by line below it, then one capsule with three icon
-     buttons （照片墙 / 明暗模式 / 登录状态） — all centered. Plain
-     solid page background (background image removed 2026-12-29). */
+  /* Centered two-line footer (PRD v1.5 4.8): intro line, then the
+     powered-by line below it, centered. (Three-icon capsule removed
+     2026-12-29; 照片墙 entry is the image count, admin entry is the
+     cover avatar.) Plain solid page background. */
   .tm-footer {
     display: flex;
     flex-direction: column;
@@ -297,58 +268,6 @@
   .tm-footer-powered {
     margin: 0;
   }
-  /* Third row: one pill, three icon buttons evenly spaced —
-     照片墙 / 明暗模式（click cycles 浅色→深色→跟随系统）/ 登录状态.
-     Dark pill on light pages, light pill on dark pages (tokens flip). */
-  .tm-footer-capsule {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin-top: var(--tm-space-2);
-    padding: 4px;
-    border-radius: var(--tm-radius-full);
-    background: var(--tm-text);
-    color: var(--tm-bg);
-    box-shadow: var(--tm-shadow-md);
-  }
-  .tm-footer-capsule-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 54px;
-    height: 44px;
-    border: 0;
-    border-radius: var(--tm-radius-full);
-    background: transparent;
-    color: inherit;
-    opacity: 0.72;
-    cursor: pointer;
-    text-decoration: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .tm-footer-capsule-btn svg {
-    width: 21px;
-    height: 21px;
-  }
-  .tm-footer-capsule-btn:hover,
-  .tm-footer-capsule-btn:focus-visible {
-    opacity: 1;
-  }
-  .tm-footer-capsule-btn.is-current {
-    opacity: 1;
-    background: color-mix(in srgb, var(--tm-bg) 22%, transparent);
-  }
-  /* Theme icon follows the chosen mode (html[data-theme] is set
-     pre-paint by theme.js; unset = system). */
-  .tm-theme-icon {
-    display: none;
-  }
-  :root[data-theme="light"] .tm-theme-icon-light,
-  :root[data-theme="dark"] .tm-theme-icon-dark,
-  :root:not([data-theme="light"]):not([data-theme="dark"]) .tm-theme-icon-system {
-    display: block;
-  }
-
   /* Safe-area helpers for notched phones / home indicator. */
   .safe-x {
     padding-left: max(var(--tm-page-gutter), env(safe-area-inset-left));
@@ -571,6 +490,20 @@
     font-weight: 700;
     line-height: 1.3;
   }
+  /* Image count doubles as the 照片墙 entry (2026-12-29): whole
+     number+label is the link, touch target padded, no extra chrome. */
+  .tm-stat-link {
+    min-height: var(--tm-touch-target);
+    padding-inline: var(--tm-space-1);
+    margin-inline: calc(-1 * var(--tm-space-1));
+    border-radius: var(--tm-radius-md);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-stat-link:hover strong,
+  .tm-stat-link:focus-visible strong {
+    color: var(--tm-primary);
+  }
 
   /* ---- Cover + profile (PRD 4.2) ------------------------------------- */
 
@@ -642,6 +575,15 @@
     padding-inline: max(var(--tm-page-gutter), env(safe-area-inset-left))
       max(var(--tm-page-gutter), env(safe-area-inset-right));
     color: var(--tm-on-cover);
+  }
+  /* Cover avatar is the admin entry link (2026-12-29): visual
+     unchanged, the 72/88px avatar itself is the touch target. */
+  .tm-avatar-link {
+    flex: none;
+    display: block;
+    border-radius: 12px;
+    line-height: 0;
+    -webkit-tap-highlight-color: transparent;
   }
   .tm-avatar {
     flex: none;
@@ -1018,9 +960,10 @@
   }
 
   /* ---- Image grid (PRD v1.4 4.4) --------------------------------------
-     At most 3 shown: 1 natural ratio, 2 two columns, 3+ three columns
-     with a "+N" overlay on the third cell; the rest are hidden
-     lightbox anchors. Cells 1:1, gap 6px (sizes calibrated to this). */
+     Feed: at most 3 shown (1 natural ratio, 2 two columns, 3+ three
+     columns with a "+N" overlay; rest hidden lightbox anchors).
+     Detail: all images shown in the same three-column square grid,
+     no overlay (single image keeps natural ratio). Gap 6px. */
   .tm-grid {
     display: grid;
     gap: 6px;

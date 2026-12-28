@@ -105,7 +105,6 @@ pages.get("/", async (c) => {
       settings={settings}
       kind="public"
       showHeader={false}
-      isAdmin={admin}
       meta={{
         title: settings.site_name,
         description: settings.site_description || settings.site_name,
@@ -113,6 +112,7 @@ pages.get("/", async (c) => {
     >
       <CoverProfile
         settings={settings}
+        isAdmin={admin}
         postCount={stats.postCount}
         imageCount={stats.imageCount}
         latestAt={stats.latestAt}
@@ -239,7 +239,7 @@ pages.get("/post/:id", async (c) => {
   const admin = await isAdmin(c);
   // Private posts 404 for visitors, indistinguishable from nonexistent.
   const post = await getPost(c.env, c.req.param("id"), admin);
-  if (!post) return c.html(<NotFoundPage settings={settings} isAdmin={admin} />, 404);
+  if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
   const description =
     excerptFromMarkdown(post.content) || settings.site_description || "图片动态";
   const title = firstLineExcerpt(post.content)
@@ -249,7 +249,6 @@ pages.get("/post/:id", async (c) => {
     <Layout
       settings={settings}
       kind="public"
-      isAdmin={admin}
       meta={{ title, description, noindex: post.visibility === "private" }}
     >
       <nav aria-label="返回">
@@ -304,8 +303,6 @@ pages.get("/photos", async (c) => {
     <Layout
       settings={settings}
       kind="public"
-      isAdmin={admin}
-      footerCurrent="photos"
       meta={{
         title: `我的相册 · ${settings.site_name}`,
         description: `${settings.site_name} 的全部照片`,
@@ -703,7 +700,7 @@ pages.get("/admin/settings", async (c) => {
           <div class="card-body">
             <h2 class="card-title text-lg">外观</h2>
             <p class="text-sm opacity-60">
-              选择主色即时预览（当前页与下方示例卡片同步变化），保存后全站生效（前台、后台、登录、照片墙）。页面为纯色底、卡片为实色表面；明暗模式在页脚胶囊里切换。
+              选择主色即时预览（当前页与下方示例卡片同步变化），保存后全站生效（前台、后台、登录、照片墙）。页面为纯色底、卡片为实色表面；明暗跟随系统。
             </p>
             <form
               id="appearance-form"
@@ -1141,7 +1138,7 @@ pages.get("/admin/posts/:id/edit", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const post = await getPost(c.env, c.req.param("id"), true);
-  if (!post) return c.html(<NotFoundPage settings={settings} isAdmin />, 404);
+  if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
   return c.html(
     <EditorPage
       settings={settings}

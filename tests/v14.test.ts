@@ -167,6 +167,23 @@ describe("image grid +N (PRD v1.4 4.4)", () => {
     expect(html).toContain("/media/m11/display");
   });
 
+  it("detail shows all 12 images, no +N, no hidden anchors (2026-12-29)", async () => {
+    const post = postRow({ media: Array.from({ length: 12 }, (_, i) => mediaRow(i)) });
+    const html = String(await ImageGrid({ post, detail: true }));
+    expect(html.match(/<img/g) ?? []).toHaveLength(12);
+    expect(html).not.toContain("tm-grid-more");
+    expect(html).not.toContain("tm-lightbox-hidden");
+    expect(html.match(/data-lightbox-item/g) ?? []).toHaveLength(12);
+    expect(html).toContain("tm-grid-3");
+    expect(html).toContain("查看第 12 张图片");
+    // Single detail image keeps natural-ratio single layout.
+    const single = String(await ImageGrid({
+      post: postRow({ media: [mediaRow(0)] }), detail: true,
+    }));
+    expect(single).toContain("tm-grid-single");
+    expect(single.match(/<img/g) ?? []).toHaveLength(1);
+  });
+
   it("4 images show +1; 3 images show no overlay", async () => {
     const four = String(await ImageGrid({
       post: postRow({ media: [0, 1, 2, 3].map(mediaRow) }),
