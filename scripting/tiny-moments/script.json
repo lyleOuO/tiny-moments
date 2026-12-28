@@ -1,0 +1,24 @@
+{
+  "name": "Tiny Moments",
+  "entry": "index.tsx",
+  "icon": "photo.stack.fill",
+  "color": "rgba(10, 132, 255, 1)",
+  "version": "1.0.0",
+  "runInApp": true,
+  "description": "Browse, publish, edit and delete Tiny Moments posts from your iPhone via the site API.",
+  "localizedNames": {
+    "zh": "Tiny Moments",
+    "en": "Tiny Moments"
+  },
+  "localizedDescriptions": {
+    "zh": "在 iPhone 上通过站点 API 浏览、发布、编辑、删除 Tiny Moments 动态。",
+    "en": "Browse, publish, edit and delete Tiny Moments posts from your iPhone via the site API."
+  },
+  "permissions": [
+    "photos"
+  ],
+  "author": {
+    "name": "lyleOuO",
+    "github": "lyleOuO"
+  }
+}

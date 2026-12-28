@@ -5,6 +5,7 @@
  * avatar) and storage statistics refresh.
  * No PhotoSwipe / EasyMDE on this page.
  */
+import { scheduleLocatedClear } from "../lib/feed-layout";
 import { compressSiteAsset, formatBytes } from "./image-compress";
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -420,4 +421,6 @@ if (locatedRow) {
   window.requestAnimationFrame(() => {
     locatedRow.scrollIntoView({ block: "center" });
   });
+  // Same lightweight 2.6s fade + class removal as the public feed.
+  scheduleLocatedClear(locatedRow);
 }

@@ -12,6 +12,7 @@ iOS [Scripting](https://scriptingapp.github.io) 脚本客户端，通过 Tiny Mo
 
 ```text
 scripting/tiny-moments/
+├── script.json      # Scripting 项目清单（名称 / 入口 index.tsx / 图标 / 权限）
 ├── index.tsx        # 入口：Navigation.present 呈现主界面，关闭后 Script.exit()
 ├── api.ts           # /api/v1 客户端（fetch + Bearer Token + 统一错误结构解析）
 ├── images.ts        # Photos.pick 选图 + UIImage 缩放 / JPEG 双版本编码 / 缩略图缓存
@@ -28,21 +29,40 @@ scripting/tiny-moments/
 
 ## 导入步骤
 
-> ⚠️ 导入确切流程待真机验证（见下「待真机验证项」第 4 项）。以下为按 Scripting
-> 官方文档的项目结构给出的通用步骤，真机验证后以实际流程修订。
+### 一键导入（推荐）
 
-1. 在 iPhone 上安装 Scripting app。
-2. 在 Scripting 中新建一个脚本项目（名称建议 `Tiny Moments`）。
-3. 把本目录下全部文件按相同相对路径放进该项目：`index.tsx` 在项目根目录，
-   `api.ts` / `images.ts` / `store.ts` 同级，四个页面组件在 `views/` 子目录。
-   - 若 app 支持文件导入 / `.scripting` 包导入，直接导入整个目录；
-   - 否则逐个新建文件，把对应源码复制粘贴进去（注意保持文件名与目录层级，
-     代码中的相对导入如 `./views/home`、`../api` 依赖此结构）。
-4. 运行 `index.tsx`，首次打开进入配置页。
+在 iPhone 上安装 Scripting app 后，用 Safari 打开下面的链接，按提示导入
+（链接指向仓库 `main` 分支的 `scripting/tiny-moments.scripting` 包；
+`urls` 参数为 URL 编码后的 JSON 数组，与 Scripting 官方脚本仓库的
+Import 链接格式一致）：
 
-更新脚本：用新版源码覆盖同名文件后重新运行即可；站点地址、Token（Keychain）
-与本地草稿（Storage）按脚本隔离保存，覆盖源码不影响已保存配置——
-但若新建了另一个脚本项目，则需重新配置。
+<https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FlyleOuO%2Ftiny-moments%2Fmain%2Fscripting%2Ftiny-moments.scripting%22%5D>
+
+导入后运行 `Tiny Moments`，首次打开进入配置页。
+
+### 手动导入
+
+1. 下载 `scripting/tiny-moments.scripting`（与本目录同级的 `.scripting` 包），
+   在 iPhone 上用 Scripting app 打开 / 分享导入该文件。
+2. 或在 Scripting 中新建一个脚本项目（名称 `Tiny Moments`），把本目录下
+   全部文件按相同相对路径放进该项目：`script.json` 与 `index.tsx` 在项目
+   根目录，`api.ts` / `images.ts` / `store.ts` 同级，四个页面组件在
+   `views/` 子目录，逐个新建文件复制粘贴源码（注意保持文件名与目录层级，
+   代码中的相对导入如 `./views/home`、`../api` 依赖此结构）。
+3. 运行脚本，首次打开进入配置页。
+
+### 打包说明
+
+`scripting/tiny-moments.scripting` 是按 Scripting 官方包结构打的 zip：
+文件平铺在包根目录（`script.json`、`index.tsx`、`api.ts`、`images.ts`、
+`store.ts`、`README.md` 与 `views/*.tsx`，无外层目录），与官方仓库
+`ScriptingApp/scripts` 的 `.scripting` 发布包一致。改完源码后需重新打包
+该文件再提交，仓库里的一键导入链接才会拿到新版。
+
+更新脚本：重新一键导入 / 重新导入新版 `.scripting` 包，或用新版源码覆盖
+同名文件后重新运行；站点地址、Token（Keychain）与本地草稿（Storage）
+按脚本隔离保存，覆盖源码不影响已保存配置——但若新建了另一个脚本项目，
+则需重新配置。
 
 ## 首次配置
 
@@ -113,24 +133,21 @@ scripting/tiny-moments/
 3. **上传进度**：官方文档未见 fetch 上传进度 API，当前只显示逐张状态
    （等待 / 压缩中 / 上传中 / 已就绪 / 失败），不显示百分比；
    真机确认无进度 API 后维持此口径。
-4. **导入流程**：仓库 `scripting/` 源码导入 Scripting app 的确切步骤
-   （新建项目粘贴 / 文件导入 / `.scripting` 包、子目录 `views/` 是否支持），
-   验证后修订上文导入步骤；降级为逐文件复制粘贴说明。
-5. **12 张大图内存**：50MP 级大图 ×12 张连续压缩上传的稳定性。
+4. **12 张大图内存**：50MP 级大图 ×12 张连续压缩上传的稳定性。
    代码逐张串行处理、只保留 thumb 预览与待重试的压缩字节、上传成功即释放；
    真机需测峰值内存与是否被系统杀进程。失败单张可重试。
-6. **UI 组件细节**（文档未完全确认的 prop，逐项真机核对，异常时删改对应 prop）：
+5. **UI 组件细节**（文档未完全确认的 prop，逐项真机核对，异常时删改对应 prop）：
    `Section` 的 `footer`、`List` 的 `toolbar.primaryAction`、
    `NavigationLink` 上的 `trailingSwipeActions`、按钮 `onAppear`
    （自动加载下一页；不生效时有「加载更多」按钮兜底）、
    `Navigation.useDismiss()` 在 push 页面的返回行为、
    `TextField` 的 `lineLimit={{min,max}}`、`DatePicker` 默认显示组件
    （日期 + 时间）与 `endDate` 限制、`Image` 的 `frame` + `scaleToFill` 裁切效果。
-7. **全局 API 形态**：`Photos` / `PHPickerFilter` / `Keychain` / `Storage` /
+6. **全局 API 形态**：`Photos` / `PHPickerFilter` / `Keychain` / `Storage` /
    `Dialog` / `UIImage` / `Data` / `FormData` 按全局对象使用，
    `fetch` 与 UI 组件从 `scripting` 包导入——与官方文档示例一致，
    真机确认无导入报错。
-8. **私密图片显示**：`Image` 组件的 `imageUrl` 不支持自定义请求头，
+7. **私密图片显示**：`Image` 组件的 `imageUrl` 不支持自定义请求头，
    故私密图（及全部缩略图）统一用 fetch 带 Bearer 头下载后
    `UIImage.fromData` 显示，带内存缓存。若真机发现图片组件支持带头加载，
    可简化；当前实现即为降级方案本身，功能等价。

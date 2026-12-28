@@ -670,41 +670,6 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               <button type="button" class="tm-btn tm-btn-ghost" id="draft-discard">放弃</button>
             </span>
           </div>
-          <div>
-            <label class="tm-label" for="editor-date">
-              动态日期（可选）
-            </label>
-            <div class="flex flex-wrap items-center gap-2">
-              <input
-                id="editor-date"
-                name="post_date"
-                type="datetime-local"
-                class="tm-input tm-date-input"
-                aria-describedby="editor-date-hint"
-              />
-              <button type="button" class="tm-btn tm-btn-ghost" id="editor-date-clear">
-                清除
-              </button>
-            </div>
-            <p class="mt-1 text-sm opacity-70" id="editor-date-hint">
-              补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。
-            </p>
-          </div>
-
-          <div>
-            <label class="flex min-h-11 cursor-pointer items-center gap-3" for="editor-private">
-              <input
-                id="editor-private"
-                name="visibility_private"
-                type="checkbox"
-                class="toggle"
-                checked={initial.post?.visibility === "private"}
-              />
-              <span class="font-semibold">仅自己可见</span>
-              <span class="text-sm opacity-70">开启后访客看不到这篇动态，只有你登录后能看到。</span>
-            </label>
-          </div>
-
           <div class="tm-write">
             <div class="tm-write-tabs" role="tablist" aria-label="编辑与预览">
               <button type="button" class="tm-write-tab" id="tab-edit" role="tab" aria-selected="true" aria-controls="write-edit-pane">
@@ -715,23 +680,23 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
               </button>
             </div>
             <div class="tm-write-pane" id="write-edit-pane" role="tabpanel" aria-labelledby="tab-edit">
-                <label class="tm-label" for="content">
-                  正文（Markdown）
-                </label>
-                <textarea
-                  id="content"
-                  name="content"
-                  rows={10}
-                  maxlength={20000}
-                  placeholder="写点什么…支持 Markdown，可粘贴图片"
-                  class="tm-textarea"
-                >
-                  {initial.post?.content ?? ""}
-                </textarea>
-              </div>
-              <div class="tm-write-pane" id="write-preview-pane" role="tabpanel" aria-labelledby="tab-preview" hidden>
-                <span class="tm-label">预览（与公开页同款渲染）</span>
-                <div id="write-preview" class="tm-markdown tm-write-preview" aria-live="polite"></div>
+              <label class="tm-label" for="content">
+                正文（Markdown）
+              </label>
+              <textarea
+                id="content"
+                name="content"
+                rows={10}
+                maxlength={20000}
+                placeholder="写点什么…支持 Markdown，可粘贴图片"
+                class="tm-textarea"
+              >
+                {initial.post?.content ?? ""}
+              </textarea>
+            </div>
+            <div class="tm-write-pane" id="write-preview-pane" role="tabpanel" aria-labelledby="tab-preview" hidden>
+              <span class="tm-label">预览（与公开页同款渲染）</span>
+              <div id="write-preview" class="tm-markdown tm-write-preview" aria-live="polite"></div>
             </div>
           </div>
 
@@ -761,6 +726,41 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
             </div>
             <p class="mt-2 text-sm opacity-70" id="photo-count" aria-live="polite"></p>
             <ul id="photo-list" class="tm-queue mt-2"></ul>
+          </div>
+
+          <div>
+            <label class="tm-label" for="editor-date">
+              动态日期（可选）
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                id="editor-date"
+                name="post_date"
+                type="datetime-local"
+                class="tm-input tm-date-input"
+                aria-describedby="editor-date-hint"
+              />
+              <button type="button" class="tm-btn tm-btn-ghost" id="editor-date-clear">
+                清除
+              </button>
+            </div>
+            <p class="mt-1 text-sm opacity-70" id="editor-date-hint">
+              补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。
+            </p>
+          </div>
+
+          <div>
+            <label class="tm-private-row" for="editor-private">
+              <input
+                id="editor-private"
+                name="visibility_private"
+                type="checkbox"
+                class="toggle"
+                checked={initial.post?.visibility === "private"}
+              />
+              <span class="tm-private-label">仅自己可见</span>
+              <span class="tm-private-hint">开启后访客看不到这篇动态，只有你登录后能看到。</span>
+            </label>
           </div>
 
           <p class="tm-alert tm-alert-error" id="editor-error" role="alert" hidden></p>

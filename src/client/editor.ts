@@ -20,6 +20,7 @@
  *   for new vs. edit) and offered for restore on return.
  */
 import EasyMDE from "easymde";
+import { applyEditorTab } from "../lib/editor-tabs";
 import "easymde/dist/easymde.min.css";
 import {
   checkBatchLimits,
@@ -336,15 +337,16 @@ function schedulePreview(): void {
 }
 
 // Mobile edit/preview tabs; on desktop CSS shows both panes regardless
-// of the hidden class (PRD 5.3).
+// of [hidden] (PRD 5.3). applyEditorTab toggles the hidden PROPERTY:
+// the preview pane is server-rendered with the hidden attribute, and
+// toggling only a class left it display:none (selected tab, no preview).
 function setTab(which: "edit" | "preview"): void {
   const showPreview = which === "preview";
-  editPane?.classList.toggle("hidden", showPreview);
-  previewPane?.classList.toggle("hidden", !showPreview);
-  tabEdit?.setAttribute("aria-selected", String(!showPreview));
-  tabPreview?.setAttribute("aria-selected", String(showPreview));
-  tabEdit?.classList.toggle("is-active", !showPreview);
-  tabPreview?.classList.toggle("is-active", showPreview);
+  applyEditorTab(
+    which,
+    { edit: editPane, preview: previewPane },
+    { edit: tabEdit, preview: tabPreview },
+  );
   if (showPreview) {
     if (previewTimer) clearTimeout(previewTimer);
     previewTimer = null;

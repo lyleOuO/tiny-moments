@@ -92,7 +92,7 @@
     --tm-info: #175cd3;
     --tm-info-soft: #eff8ff;
     --tm-on-cover: #ffffff;
-    --tm-on-cover-muted: rgb(255 255 255 / 0.88);
+    --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
     /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
     --tm-space-1: 0.25rem;
@@ -532,11 +532,12 @@
     content: "";
     position: absolute;
     inset: auto 0 0;
-    height: 62%;
+    height: 82%;
     background: linear-gradient(
       to top,
-      rgb(0 0 0 / 0.58),
-      rgb(0 0 0 / 0.22) 55%,
+      rgb(0 0 0 / 0.74),
+      rgb(0 0 0 / 0.46) 48%,
+      rgb(0 0 0 / 0.12) 78%,
       transparent
     );
     pointer-events: none;
@@ -583,8 +584,11 @@
     line-height: 1;
   }
   .tm-cover-text {
+    flex: 1 1 auto;
     min-width: 0;
-    max-width: 80%;
+    /* Reserve the avatar + gap so name/description can never slide
+       underneath the avatar, however long they are (375px included). */
+    max-width: calc(100% - var(--tm-avatar-size) - var(--tm-space-3));
     padding-bottom: var(--tm-space-1);
     text-align: right;
   }
@@ -595,7 +599,9 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+    text-shadow:
+      0 1px 3px rgb(0 0 0 / 0.65),
+      0 2px 14px rgb(0 0 0 / 0.55);
   }
   @media (min-width: 768px) {
     .tm-cover-name {
@@ -613,7 +619,9 @@
     color: var(--tm-on-cover-muted);
     font-size: var(--tm-text-sm);
     line-height: 1.55;
-    text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+    text-shadow:
+      0 1px 3px rgb(0 0 0 / 0.65),
+      0 2px 12px rgb(0 0 0 / 0.55);
   }
 
   /* Weibo-style info row: counts / latest update, no social chrome. */
@@ -690,13 +698,19 @@
     height: 16px;
     flex: none;
   }
-  /* Publish-then-locate highlight (PRD v1.5 4.2). */
+  /* Publish-then-locate highlight (PRD v1.5 4.2): a faint wash + 1px
+     INSET ring (no outline, no offset, no negative margin), so it can
+     never paint over the day-group title above the card and adds no
+     height. It fades out over 2.6s (forwards) and app.ts / admin.ts
+     remove the class on the same timer; reduced-motion keeps a brief
+     static wash until that timer fires (see the media block below). */
   .tm-post.is-located,
   .tm-admin-post-row.is-located {
-    outline: 2px solid var(--tm-primary);
-    outline-offset: 4px;
     border-radius: var(--tm-radius-md);
-    background: var(--tm-primary-soft);
+    background: color-mix(in oklab, var(--tm-primary-soft) 62%, transparent);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in oklab, var(--tm-primary) 45%, transparent);
+    animation: tm-located-fade 2.6s ease-out forwards;
   }
   .tm-post-more {
     clear: right;
@@ -704,6 +718,11 @@
     align-items: center;
     min-height: var(--tm-touch-target);
     min-width: var(--tm-touch-target);
+    /* The 44px hit area stays, but its empty slack overlaps the card
+       padding instead of stacking on top of it (no blank band under
+       「全文」). */
+    margin-top: -2px;
+    margin-bottom: -10px;
     margin-left: calc(-1 * var(--tm-space-2));
     padding-inline: var(--tm-space-2);
     border: 0;
@@ -728,10 +747,12 @@
      stays in the page; app.ts measures and only keeps this class on
      bodies that truly overflow, <noscript> removes it entirely. */
   .tm-post-body.is-collapsed {
+    /* Fallback clip before JS measures the exact 6th-line bottom and
+       sets an inline max-height. No mask fade: a gradient left a
+       half-transparent residual line (and its blank-looking zone)
+       above 「全文」; clipping ends on a whole line instead. */
     max-height: calc(1.7em * 6);
     overflow: hidden;
-    mask-image: linear-gradient(#000 82%, transparent);
-    -webkit-mask-image: linear-gradient(#000 82%, transparent);
   }
   .tm-post-body.is-collapsed a {
     pointer-events: none;
@@ -955,7 +976,9 @@
      (the inactive pane carries [hidden]; content and scroll survive). */
   .tm-write {
     display: grid;
-    gap: var(--tm-space-4);
+    /* Tabs sit tight above the pane they switch; the wider gap is
+       only between the desktop edit/preview columns. */
+    gap: var(--tm-space-2) var(--tm-space-4);
     align-items: start;
   }
   @media (min-width: 900px) {
@@ -1081,22 +1104,66 @@
     transition: width 0.2s ease;
   }
 
-  /* Sticky publish bar above the safe area (PRD 5.3). */
+  /* Publish bar fixed directly above the mobile bottom nav (PRD 5.3).
+     Fixed, not sticky: a sticky bar rode up with the form end and left
+     the admin/main bottom padding + footer as a blank band between it
+     and the nav. Left/right track the wide shell's content column
+     (1024px + 16px gutters); the form reserves space below its last
+     field so nothing hides behind the bar. */
   .tm-publish-bar {
-    position: sticky;
-    /* Above the mobile bottom nav (56px + safe area); desktop resets. */
+    position: fixed;
+    left: max(
+      var(--tm-page-gutter),
+      env(safe-area-inset-left),
+      calc((100vw - 1024px) / 2)
+    );
+    right: max(
+      var(--tm-page-gutter),
+      env(safe-area-inset-right),
+      calc((100vw - 1024px) / 2)
+    );
     bottom: calc(56px + env(safe-area-inset-bottom));
-    z-index: 20;
+    z-index: 30;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--tm-space-2) var(--tm-space-3);
-    margin-top: var(--tm-space-4);
     padding-top: var(--tm-space-3);
     padding-bottom: var(--tm-space-3);
     border-top: 1px solid var(--tm-border);
     background: color-mix(in oklab, var(--tm-bg) 92%, transparent);
     backdrop-filter: blur(8px);
+  }
+  /* Reserve the fixed bar's height (44px button + padding + border)
+     at the end of the editor form. */
+  #editor-form {
+    padding-bottom: calc(72px + var(--tm-space-2));
+  }
+  /* 仅自己可见 row: toggle + label never wrap or shrink; the hint
+     takes the remaining width on wide screens and wraps to its own
+     full line at 375px instead of squeezing the label into two lines. */
+  .tm-private-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tm-space-1) var(--tm-space-3);
+    min-height: var(--tm-touch-target);
+    cursor: pointer;
+  }
+  .tm-private-row .toggle {
+    flex: none;
+  }
+  .tm-private-label {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .tm-private-hint {
+    flex: 1 1 14rem;
+    min-width: 0;
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.55;
   }
   .tm-publish-status {
     flex: 1;
@@ -1270,6 +1337,19 @@
   }
 }
 
+@keyframes tm-located-fade {
+  0%,
+  55% {
+    background: color-mix(in oklab, var(--tm-primary-soft) 62%, transparent);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in oklab, var(--tm-primary) 45%, transparent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
 @keyframes tm-spin {
   to {
     transform: rotate(360deg);
@@ -1415,6 +1495,10 @@
       background: var(--tm-primary-soft);
     }
     .tm-publish-bar {
+      /* No bottom nav on desktop: sit on the viewport bottom, aligned
+         to the admin main column (176px nav + 32px gap into the shell
+         content column). */
+      left: max(224px, calc((100vw - 1024px) / 2 + 208px));
       bottom: 0;
       padding-bottom: max(var(--tm-space-3), env(safe-area-inset-bottom));
     }
@@ -1423,6 +1507,12 @@
 
 /* Respect reduced-motion: no non-essential transitions (PRD 13.2). */
 @media (prefers-reduced-motion: reduce) {
+  /* Locate highlight: no fade animation at all — a brief static wash
+     that the JS timer removes after 2.6s. */
+  .tm-post.is-located,
+  .tm-admin-post-row.is-located {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

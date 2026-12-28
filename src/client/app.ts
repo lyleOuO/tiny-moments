@@ -17,12 +17,15 @@
  */
 
 import {
+  collapsedHeightForLineRects,
   gridColumnsForCount,
   isOverflowingLines,
   likelyLongPost,
   overflowImageCount,
+  scheduleLocatedClear,
   sizesForCount,
   visibleImageCount,
+  type LineRectLike,
 } from "../lib/feed-layout";
 
 const TIME_ZONE = "Asia/Shanghai";
@@ -245,6 +248,54 @@ function installLightboxInterception(): void {
  * collapsed class and reveal their 「全文」 button (PRD 4.2). Short
  * bodies that the server pre-collapsed on estimate are expanded again.
  */
+/**
+ * Clip a collapsed body exactly at the 6th line's bottom (measured
+ * from the text line boxes), so no half line or faded residual shows
+ * above 「全文」 and no blank zone is reserved for one. Falls back to
+ * the CSS `1.7em * 6` clip when measurement is unavailable.
+ */
+function applyCollapsedHeight(body: HTMLElement): void {
+  try {
+    const rects: LineRectLike[] = [];
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let node = walker.nextNode();
+    while (node) {
+      if (node.textContent?.trim()) {
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          rects.push({
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          });
+        }
+      }
+      node = walker.nextNode();
+    }
+    const height = collapsedHeightForLineRects(
+      rects,
+      body.getBoundingClientRect().top,
+    );
+    if (height !== null) body.style.maxHeight = `${height}px`;
+    else body.style.removeProperty("max-height");
+  } catch {
+    body.style.removeProperty("max-height");
+  }
+}
+
+function collapseBody(body: HTMLElement): void {
+  // Measure before clipping so line boxes are the expanded layout's.
+  applyCollapsedHeight(body);
+  body.classList.add("is-collapsed");
+}
+
+function expandBody(body: HTMLElement): void {
+  body.classList.remove("is-collapsed");
+  body.style.removeProperty("max-height");
+}
+
 export function initCollapsibles(root: QueryRoot): void {
   root
     .querySelectorAll<HTMLElement>("[data-collapsible]")
@@ -260,13 +311,33 @@ export function initCollapsibles(root: QueryRoot): void {
       const lineHeight =
         parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.7;
       if (isOverflowingLines(body.scrollHeight, lineHeight)) {
-        body.classList.add("is-collapsed");
+        collapseBody(body);
         toggle.hidden = false;
         toggle.setAttribute("aria-expanded", "false");
         toggle.textContent = "全文";
       } else {
-        body.classList.remove("is-collapsed");
+        expandBody(body);
         toggle.hidden = true;
+      }
+    });
+}
+
+/** Re-measure collapsed clips after viewport/font changes reflow text. */
+function refreshCollapsedHeights(): void {
+  document
+    .querySelectorAll<HTMLElement>("[data-collapsible]")
+    .forEach((wrap) => {
+      const body = wrap.querySelector<HTMLElement>("[data-post-body]");
+      const toggle = wrap.querySelector<HTMLButtonElement>(
+        "[data-expand-toggle]",
+      );
+      if (
+        body &&
+        toggle &&
+        !toggle.hidden &&
+        toggle.getAttribute("aria-expanded") === "false"
+      ) {
+        applyCollapsedHeight(body);
       }
     });
 }
@@ -283,7 +354,7 @@ function installExpandToggle(): void {
     if (!wrap || !body) return;
     const expanded = toggle.getAttribute("aria-expanded") === "true";
     if (expanded) {
-      body.classList.add("is-collapsed");
+      collapseBody(body);
       toggle.setAttribute("aria-expanded", "false");
       toggle.textContent = "全文";
       // If the post top has scrolled out of view, bring it back (PRD 4.2).
@@ -292,7 +363,7 @@ function installExpandToggle(): void {
         article.scrollIntoView({ block: "start" });
       }
     } else {
-      body.classList.remove("is-collapsed");
+      expandBody(body);
       toggle.setAttribute("aria-expanded", "true");
       toggle.textContent = "收起";
     }
@@ -516,7 +587,16 @@ if (typeof document !== "undefined") {
     window.requestAnimationFrame(() => {
       located.scrollIntoView({ block: "center" });
     });
+    // Fade is CSS (2.6s forwards); removing the class on the same
+    // timer also ends the static reduced-motion highlight.
+    scheduleLocatedClear(located);
   }
+  let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  window.addEventListener("resize", () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(refreshCollapsedHeights, 150);
+  });
+  document.fonts?.ready.then(refreshCollapsedHeights).catch(() => {});
   installLoadMore();
   initCollapsibles(document);
 }

@@ -60,7 +60,7 @@ export function Layout(props: {
         <link rel="stylesheet" href={ASSETS.appCss} />
         {kind === "public" ? (
           <noscript>
-            <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible;-webkit-mask-image:none;mask-image:none}"}</style>
+            <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible}"}</style>
           </noscript>
         ) : null}
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}

@@ -139,10 +139,10 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 使用步骤：
 
 1. 在后台「数据」区生成 API Token（勾选需要的权限），立即复制保存（只显示一次）。
-2. 把 `scripting/tiny-moments/` 导入 Scripting app（具体导入入口以 app 内流程为准，详见 [scripting/tiny-moments/README.md](scripting/tiny-moments/README.md)）。
+2. 一键导入：iPhone 上打开 [导入 Tiny Moments 到 Scripting](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fraw.githubusercontent.com%2FlyleOuO%2Ftiny-moments%2Fmain%2Fscripting%2Ftiny-moments.scripting%22%5D)，或手动导入仓库内 `scripting/tiny-moments.scripting` 包（源码在 `scripting/tiny-moments/`，含 `script.json`，详见 [scripting/tiny-moments/README.md](scripting/tiny-moments/README.md)）。
 3. 首次打开填写站点地址（如 `https://tiny-moments.ysl0u0.workers.dev`）与 Token，连接测试通过后即可发布。
 
-待真机验证项（图片缩放点/像素换算、HEIC 方向、上传进度、导入流程、12 张大图内存等）见客户端 README 第 8 节。
+待真机验证项（图片缩放点/像素换算、HEIC 方向、上传进度、12 张大图内存等）见客户端 README 待验证章节。
 
 ## 备份与恢复
 
@@ -211,7 +211,8 @@ tiny-moments/
 │   ├── _headers              # /dist/* 长期缓存（哈希文件名）
 │   └── dist/                 # 构建产物，不提交仓库，Workers Assets 分发
 ├── migrations/                  # 0001–0005（只加列/加表/加索引）
-├── scripting/tiny-moments/      # Scripting iOS 客户端源码（导入 app 使用）
+├── scripting/tiny-moments/      # Scripting iOS 客户端源码（含 script.json）
+├── scripting/tiny-moments.scripting  # 一键导入安装包
 ├── tests/                    # vitest 单元测试
 ├── docs/
 │   ├── PRD.md                # V1.0 原件（保留备查）

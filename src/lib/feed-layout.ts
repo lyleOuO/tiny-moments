@@ -50,6 +50,68 @@ export function isOverflowingLines(
   return scrollHeight > lineHeight * lines + 2;
 }
 
+export interface LineRectLike {
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Exact collapsed height (px, relative to the body top) that ends on a
+ * whole line boundary: the bottom of the `lines`-th distinct text line.
+ * Paragraph margins / headings shift lines off a plain `1.7em * 6` grid,
+ * so clipping on the grid either slices a line in half or leaves a faded
+ * half-line; clipping on the measured line bottom leaves neither.
+ * Returns null when fewer than `lines` lines were measured.
+ */
+export function collapsedHeightForLineRects(
+  rects: LineRectLike[],
+  bodyTop: number,
+  lines = COLLAPSE_LINES,
+): number | null {
+  const sorted = rects
+    .filter((r) => r.width > 0 && r.height > 0)
+    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  const lineBottoms: number[] = [];
+  let lineTop = Number.NaN;
+  for (const rect of sorted) {
+    // Rects whose tops sit within a few px belong to the same visual
+    // line (mixed inline sizes); a clearly lower top starts a new line.
+    if (Number.isNaN(lineTop) || rect.top > lineTop + 4) {
+      lineTop = rect.top;
+      lineBottoms.push(rect.bottom);
+    } else if (rect.bottom > lineBottoms[lineBottoms.length - 1]) {
+      lineBottoms[lineBottoms.length - 1] = rect.bottom;
+    }
+    if (lineBottoms.length > lines) break;
+  }
+  if (lineBottoms.length <= lines) return null;
+  const height = lineBottoms[lines - 1] - bodyTop;
+  return height > 0 ? Math.ceil(height) : null;
+}
+
+/** How long the publish-then-locate highlight stays before fading out. */
+export const LOCATED_HIGHLIGHT_MS = 2600;
+
+interface LocatedElementLike {
+  classList: { remove(name: string): void };
+}
+
+/**
+ * Remove the locate highlight after LOCATED_HIGHLIGHT_MS. The CSS
+ * animation fades it over the same span; under prefers-reduced-motion
+ * the animation is disabled and this timer is what ends the brief
+ * static highlight, so the class never lingers either way.
+ */
+export function scheduleLocatedClear(
+  el: LocatedElementLike,
+  setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) =>
+    setTimeout(fn, ms),
+): void {
+  setTimer(() => el.classList.remove("is-located"), LOCATED_HIGHLIGHT_MS);
+}
+
 /**
  * Rough server-side estimate of rendered lines, used only to pre-collapse
  * likely-long posts before JS runs (avoids a flash of full text). The
