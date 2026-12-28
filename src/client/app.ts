@@ -6,9 +6,10 @@
  * - Publish-then-locate: a server-marked .is-located post is scrolled
  *   into view and highlighted (PRD v1.5).
  * - Broken-image placeholders.
- * - Cursor "load more" that appends into the date-grouped timeline,
- *   merging into the last day group when the next page starts on the
- *   same Asia/Shanghai day and opening a new group across days.
+ * - Cursor "load more" that appends cards into the continuous card
+ *   feed (2026-12-29 卡片式: no date-group headings, each card carries
+ *   its full date-time bottom-left), and the same pattern on /photos
+ *   appending server-rendered wall fragments.
  * - PhotoSwipe is NOT loaded up front: the first image click injects
  *   the lightbox CSS/JS (URLs from the #tm-assets JSON) exactly once,
  *   then asks it to open via `tm:open-lightbox`. If loading fails the
@@ -28,51 +29,51 @@ import {
   type LineRectLike,
 } from "../lib/feed-layout";
 
-const TIME_ZONE = "Asia/Shanghai";
+const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 
-// ------------------------------------------------------------ date helpers
+function siteTimeZone(): string {
+  return readAssets()?.siteTimezone || DEFAULT_TIME_ZONE;
+}
 
-const dayPartsFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-/** Asia/Shanghai calendar day of a timestamp, as YYYY-MM-DD. */
-export function shanghaiDayKey(timestamp: number): string {
-  const parts = dayPartsFormat.formatToParts(new Date(timestamp));
+function zonedDayKey(timestamp: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(timestamp));
   const get = (type: string) =>
-    parts.find((p) => p.type === type)?.value ?? "";
+    parts.find((part) => part.type === type)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function shiftDayKey(dayKey: string, deltaDays: number): string {
-  const [y, m, d] = dayKey.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d) + deltaDays * 86_400_000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
-}
-
-/** Group heading for a day key: 今天 / 昨天 / YYYY年M月D日 (PRD 4.2). */
-export function dayLabel(dayKey: string, now: number = Date.now()): string {
-  const today = shanghaiDayKey(now);
-  if (dayKey === today) return "今天";
-  if (dayKey === shiftDayKey(today, -1)) return "昨天";
-  const [y, m, d] = dayKey.split("-").map(Number);
-  return `${y}年${m}月${d}日`;
-}
-
-const timeFormat = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: TIME_ZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** HH:mm in Asia/Shanghai — the only time shown inside a day group. */
-export function timeLabel(timestamp: number): string {
-  return timeFormat.format(new Date(timestamp));
+/**
+ * Card footer time, mirroring the server's formatCardTime: 今天/昨天
+ * plus clock time, older posts the full date — always unambiguous,
+ * always in the site timezone (from the #tm-assets JSON).
+ */
+export function cardTimeLabel(
+  timestamp: number,
+  now: number = Date.now(),
+  timeZone: string = siteTimeZone(),
+): string {
+  const render = (tz: string): string => {
+    const time = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: tz,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(timestamp));
+    const key = zonedDayKey(timestamp, tz);
+    if (key === zonedDayKey(now, tz)) return `今天 ${time}`;
+    if (key === zonedDayKey(now - 86_400_000, tz)) return `昨天 ${time}`;
+    return `${key} ${time}`;
+  };
+  try {
+    return render(timeZone);
+  } catch {
+    return render(DEFAULT_TIME_ZONE);
+  }
 }
 
 export { gridColumnsForCount, sizesForCount };
@@ -109,6 +110,9 @@ export function watchBrokenImages(root: QueryRoot): void {
 interface TmAssets {
   lightboxJs?: string;
   lightboxCss?: string;
+  siteTimezone?: string;
+  siteName?: string;
+  avatarUrl?: string | null;
 }
 
 function readAssets(): TmAssets | null {
@@ -464,6 +468,11 @@ const LOCK_ICON =
 
 function cardHtml(post: ApiPost): string {
   const id = escapeHtml(post.id);
+  const assets = readAssets();
+  const siteName = assets?.siteName || "Tiny Moments";
+  const avatar = assets?.avatarUrl
+    ? `<img class="tm-post-avatar" src="${escapeHtml(assets.avatarUrl)}" width="38" height="38" alt="" loading="lazy" decoding="async" />`
+    : `<span class="tm-post-avatar tm-post-avatar-fallback" aria-hidden="true">${escapeHtml([...siteName.trim()][0] ?? "T")}</span>`;
   // content_html is sanitized by the server-side restricted renderer.
   const hasBody = Boolean(post.content_html?.trim());
   const maybeLong = hasBody && likelyLongPost(post.content ?? "");
@@ -478,45 +487,24 @@ function cardHtml(post: ApiPost): string {
     post.visibility === "private"
       ? `<span class="tm-private-badge">${LOCK_ICON}仅自己可见</span>`
       : "";
-  const meta = `<div class="tm-post-meta">${pinBadge}${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
-  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${meta}${body}${mediaHtml(post)}</article>`;
+  const marks =
+    pinBadge || badge ? `<span class="tm-post-marks">${pinBadge}${badge}</span>` : "";
+  const head = `<div class="tm-post-head">${avatar}<span class="tm-post-author">${escapeHtml(siteName)}</span>${marks}</div>`;
+  const foot = `<div class="tm-post-foot"><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${cardTimeLabel(post.created_at)}</time></div>`;
+  return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${head}${body}${mediaHtml(post)}${foot}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {
   // Never duplicate a card already on the page (pinned section / retry).
   if (document.getElementById(`post-${post.id}`)) return;
-  const dayKey = shanghaiDayKey(post.created_at);
-  const groups = timeline.querySelectorAll<HTMLElement>(
-    ":scope > section.tm-day-group",
-  );
-  const lastGroup = groups[groups.length - 1] ?? null;
-
-  let container: HTMLElement;
-  if (lastGroup && lastGroup.dataset.dayKey === dayKey) {
-    // Same Shanghai day as the previous page's tail: merge, no new heading.
-    container =
-      lastGroup.querySelector<HTMLElement>(".tm-day-posts") ?? lastGroup;
-  } else {
-    const section = document.createElement("section");
-    section.className = "tm-day-group";
-    section.dataset.dayKey = dayKey;
-    const heading = document.createElement("h2");
-    heading.className = "tm-day-group-title";
-    heading.textContent = dayLabel(dayKey);
-    const posts = document.createElement("div");
-    posts.className = "tm-day-posts";
-    section.appendChild(heading);
-    section.appendChild(posts);
-    timeline.appendChild(section);
-    container = posts;
-  }
-
+  // Continuous card feed: append straight into the timeline, no
+  // date-group heading is ever inserted across pages.
   const wrapper = document.createElement("div");
   wrapper.innerHTML = cardHtml(post);
   const node = wrapper.firstElementChild as HTMLElement | null;
   if (!node) return;
   watchBrokenImages(node);
-  container.appendChild(node);
+  timeline.appendChild(node);
   initCollapsibles(node);
 }
 
@@ -528,8 +516,8 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
  * with JS disabled). One in-flight request at a time; a failure stops
  * auto-load until the reader taps retry, so a dead network cannot spin.
  * Archive views carry data-month so paging stays inside that month.
- * Appended cards reuse appendPost, so day grouping, 全文 collapse,
- * broken-image notes and the delegated lightbox all keep working.
+ * Appended cards reuse appendPost, so 全文 collapse, broken-image
+ * notes and the delegated lightbox all keep working.
  */
 function installLoadMore(): void {
   const loadMore = document.getElementById(
@@ -621,6 +609,97 @@ function installLoadMore(): void {
   }
 }
 
+/**
+ * Photo-wall auto-load (2026-12-29): same observer/manual pattern as
+ * the feed, but the server returns a rendered HTML fragment
+ * (/photos?fragment=1&cursor=…) with the next cursor in the
+ * X-Next-Cursor header, so wall markup has a single source. A failure
+ * stops auto-load and the link becomes the retry control; with JS off
+ * the link simply renders that page server-side.
+ */
+function installPhotoLoadMore(): void {
+  const loadMore = document.getElementById(
+    "photos-load-more",
+  ) as HTMLAnchorElement | null;
+  const wall = document.getElementById("photo-wall");
+  if (!loadMore || !wall) return;
+  const status = document.getElementById("photos-load-more-status");
+  const sentinel = document.getElementById("photos-load-more-sentinel");
+  let loading = false;
+  let failed = false;
+  let observer: IntersectionObserver | null = null;
+
+  const nearBottom = (): boolean => {
+    const target = sentinel ?? loadMore;
+    if (!target.isConnected) return false;
+    return target.getBoundingClientRect().top <= window.innerHeight + 600;
+  };
+
+  async function loadNext(): Promise<void> {
+    if (loading || !loadMore!.isConnected) return;
+    const cursor = loadMore!.getAttribute("data-cursor") ?? "";
+    if (!cursor) return;
+    loading = true;
+    failed = false;
+    loadMore!.setAttribute("aria-busy", "true");
+    loadMore!.setAttribute("aria-disabled", "true");
+    loadMore!.textContent = "加载中…";
+    if (status) status.textContent = "加载中…";
+    try {
+      const res = await fetch(
+        `/photos?fragment=1&cursor=${encodeURIComponent(cursor)}`,
+        { headers: { accept: "text/html" } },
+      );
+      if (!res.ok) throw new Error("加载失败");
+      const html = await res.text();
+      const nextCursor = res.headers.get("x-next-cursor");
+      const holder = document.createElement("div");
+      holder.innerHTML = html;
+      watchBrokenImages(holder);
+      while (holder.firstElementChild) {
+        wall!.appendChild(holder.firstElementChild);
+      }
+      if (nextCursor) {
+        loadMore!.setAttribute("data-cursor", nextCursor);
+        loadMore!.href = `/photos?cursor=${encodeURIComponent(nextCursor)}`;
+        loadMore!.textContent = "加载更多";
+        if (status) status.textContent = "";
+      } else {
+        observer?.disconnect();
+        loadMore!.remove();
+        sentinel?.remove();
+        if (status) status.textContent = "已经到底啦。";
+      }
+    } catch {
+      failed = true;
+      if (status) status.textContent = "加载失败，请重试。";
+      loadMore!.textContent = "重试加载";
+    } finally {
+      loading = false;
+      loadMore!.removeAttribute("aria-busy");
+      loadMore!.removeAttribute("aria-disabled");
+    }
+    if (!failed && loadMore!.isConnected && nearBottom()) void loadNext();
+  }
+
+  loadMore.addEventListener("click", (event) => {
+    event.preventDefault();
+    void loadNext();
+  });
+
+  if (typeof IntersectionObserver !== "undefined" && sentinel) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !failed) {
+          void loadNext();
+        }
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(sentinel);
+  }
+}
+
 /** Back-to-top (2026-12-29): appears after one screen of scrolling. */
 function installBackToTop(): void {
   const button = document.getElementById(
@@ -679,6 +758,7 @@ if (typeof document !== "undefined") {
   });
   document.fonts?.ready.then(refreshCollapsedHeights).catch(() => {});
   installLoadMore();
+  installPhotoLoadMore();
   installBackToTop();
   initCollapsibles(document);
 }

@@ -2,7 +2,13 @@ import { Hono, type Context } from "hono";
 import { AdminShell } from "../components/admin-shell";
 import { CoverProfile } from "../components/cover-profile";
 import { Layout, NotFoundPage } from "../components/layout";
+import { PhotoWallItemView } from "../components/photo-wall";
 import { PostCard } from "../components/post-card";
+import {
+  APPEARANCE_DEFAULTS,
+  APPEARANCE_RANGES,
+  PRIMARY_PRESETS,
+} from "../lib/appearance";
 import {
   buildExportJson,
   buildExportMarkdown,
@@ -12,10 +18,10 @@ import { resolveVersions } from "../lib/images";
 import {
   dayKey,
   decodeCursor,
+  decodePhotoCursor,
   excerptFromMarkdown,
   firstLineExcerpt,
   formatDateTime,
-  groupPostsByDay,
   jsonForHtml,
   monthRange,
   parseMonthKey,
@@ -30,6 +36,7 @@ import {
   getStorageStats,
   listAllPostsForExport,
   listArchiveMonths,
+  listPhotos,
   listPinnedPosts,
   listPosts,
   mediaUrls,
@@ -94,7 +101,6 @@ pages.get("/", async (c) => {
         break;
     }
   }
-  const groups = groupPostsByDay(posts, Date.now(), settings.site_timezone);
   const loadMoreHref = nextCursor
     ? `/?${month ? `month=${month.key}&` : ""}cursor=${encodeURIComponent(nextCursor)}`
     : null;
@@ -150,7 +156,7 @@ pages.get("/", async (c) => {
         <section class="tm-pinned" aria-label="置顶动态">
           <div class="tm-pinned-posts">
             {pinnedPosts.map((post) => (
-              <PostCard post={post} located={post.id === locateId} />
+              <PostCard post={post} settings={settings} located={post.id === locateId} />
             ))}
           </div>
         </section>
@@ -174,16 +180,11 @@ pages.get("/", async (c) => {
         ) : null
       ) : (
         <>
+          {/* Continuous card feed (2026-12-29 卡片式): no date-group
+              headings; auto-loaded cards append straight into #timeline. */}
           <div id="timeline" class="tm-feed">
-            {groups.map((group) => (
-              <section class="tm-day-group" data-day-key={group.key}>
-                <h2 class="tm-day-group-title">{group.label}</h2>
-                <div class="tm-day-posts">
-                  {group.posts.map((post) => (
-                    <PostCard post={post} located={post.id === locateId} />
-                  ))}
-                </div>
-              </section>
+            {posts.map((post) => (
+              <PostCard post={post} settings={settings} located={post.id === locateId} />
             ))}
           </div>
           {nextCursor ? (
@@ -260,7 +261,132 @@ pages.get("/post/:id", async (c) => {
           ← 返回首页
         </a>
       </nav>
-      <PostCard post={post} detail />
+      <PostCard post={post} settings={settings} detail />
+    </Layout>,
+  );
+});
+
+const PHOTOS_PAGE_SIZE = 24;
+
+/**
+ * Photo wall /photos (2026-12-29): every visible post image, newest
+ * post first, masonry grid, PhotoSwipe on click, caption link back to
+ * the original post. Visitors see public images only; the admin also
+ * sees private ones with a lock mark — the same口径 as feed/detail/
+ * media proxy. Pagination reuses the cursor pattern: the load-more
+ * link is a real link (no-JS renders that page server-side) and
+ * app.ts auto-loads by fetching `?fragment=1`, an internal HTML
+ * fragment endpoint with the identical per-request visibility check
+ * (no new /api/v1 photo endpoint; Scripting is unchanged). The next
+ * cursor travels in the X-Next-Cursor header.
+ */
+pages.get("/photos", async (c) => {
+  const settings = await getSettings(c.env);
+  const admin = await isAdmin(c);
+  const cursorParam = c.req.query("cursor") ?? null;
+  const cursor = cursorParam && decodePhotoCursor(cursorParam) ? cursorParam : null;
+  const { photos, nextCursor, total } = await listPhotos(
+    c.env,
+    cursor,
+    PHOTOS_PAGE_SIZE,
+    admin,
+  );
+  if (c.req.query("fragment") === "1") {
+    // Internal auto-load fragment: never cached, visibility decided
+    // fresh on this request exactly like the full page.
+    c.header("cache-control", "private, no-store");
+    if (nextCursor) c.header("x-next-cursor", nextCursor);
+    return c.html(
+      <>
+        {photos.map((item) => (
+          <PhotoWallItemView item={item} timeZone={settings.site_timezone} />
+        ))}
+      </>,
+    );
+  }
+  const loadMoreHref = nextCursor
+    ? `/photos?cursor=${encodeURIComponent(nextCursor)}`
+    : null;
+  return c.html(
+    <Layout
+      settings={settings}
+      kind="public"
+      isAdmin={admin}
+      meta={{
+        title: `照片墙 · ${settings.site_name}`,
+        description: `${settings.site_name} 的全部照片`,
+        noindex: admin,
+      }}
+    >
+      <nav aria-label="返回">
+        <a href="/" class="tm-back-link">
+          ← 返回首页
+        </a>
+      </nav>
+      <div class="tm-photos-head">
+        <h1 class="tm-photos-title">照片墙</h1>
+        <span class="tm-photos-count">共 {total} 张</span>
+      </div>
+      {photos.length === 0 ? (
+        <section class="tm-empty">
+          <p class="tm-empty-title">还没有照片。</p>
+          <p>
+            <a class="tm-archive-back" href="/">
+              ← 返回首页
+            </a>
+          </p>
+        </section>
+      ) : (
+        <>
+          <div id="photo-wall" class="tm-photo-wall" data-lightbox-group>
+            {photos.map((item) => (
+              <PhotoWallItemView item={item} timeZone={settings.site_timezone} />
+            ))}
+          </div>
+          {nextCursor ? (
+            <div class="tm-load-more-wrap">
+              <a
+                id="photos-load-more"
+                class="tm-btn tm-btn-secondary"
+                href={loadMoreHref ?? undefined}
+                data-cursor={nextCursor}
+              >
+                加载更多
+              </a>
+              <div id="photos-load-more-sentinel" aria-hidden="true"></div>
+              <p
+                class="tm-load-more-status"
+                id="photos-load-more-status"
+                aria-live="polite"
+              ></p>
+            </div>
+          ) : (
+            <p class="tm-load-more-status" id="photos-load-more-status" aria-live="polite">
+              已经到底啦。
+            </p>
+          )}
+        </>
+      )}
+      <button
+        type="button"
+        id="back-to-top"
+        class="tm-back-to-top"
+        aria-label="回到顶部"
+        hidden
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 19V5" />
+          <path d="m5 12 7-7 7 7" />
+        </svg>
+      </button>
     </Layout>,
   );
 });
@@ -591,6 +717,141 @@ pages.get("/admin/settings", async (c) => {
               <div>
                 <button type="submit" class="btn btn-primary">
                   保存设置
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="card mt-4 border border-base-300 bg-base-100" aria-label="外观">
+          <div class="card-body">
+            <h2 class="card-title text-lg">外观</h2>
+            <p class="text-sm opacity-60">
+              拖动滑杆即时预览（当前页与下方示例卡片同步变化），保存后全站生效（前台、后台、登录、照片墙）。没有背景图时遮罩与模糊不显形，照常可保存；深色模式在滑杆值基础上自动加深遮罩、加厚底板。
+            </p>
+            <form
+              id="appearance-form"
+              class="flex flex-col gap-4"
+              data-default-veil={APPEARANCE_DEFAULTS.veil}
+              data-default-panel={APPEARANCE_DEFAULTS.panel}
+              data-default-blur={APPEARANCE_DEFAULTS.blur}
+              data-default-primary={APPEARANCE_DEFAULTS.primary}
+            >
+              <div>
+                <label class="label" for="appearance-veil">
+                  <span class="label-text font-semibold">背景遮罩浓度</span>
+                  <span class="label-text" id="appearance-veil-value">{settings.appearance.veil}%</span>
+                </label>
+                <input
+                  id="appearance-veil"
+                  name="veil"
+                  type="range"
+                  min={APPEARANCE_RANGES.veil.min}
+                  max={APPEARANCE_RANGES.veil.max}
+                  step={1}
+                  value={settings.appearance.veil}
+                  class="range range-primary tm-appearance-range"
+                />
+              </div>
+              <div>
+                <label class="label" for="appearance-panel">
+                  <span class="label-text font-semibold">卡片 / 内容底板不透明度</span>
+                  <span class="label-text" id="appearance-panel-value">{settings.appearance.panel}%</span>
+                </label>
+                <input
+                  id="appearance-panel"
+                  name="panel"
+                  type="range"
+                  min={APPEARANCE_RANGES.panel.min}
+                  max={APPEARANCE_RANGES.panel.max}
+                  step={1}
+                  value={settings.appearance.panel}
+                  class="range range-primary tm-appearance-range"
+                />
+              </div>
+              <div>
+                <label class="label" for="appearance-blur">
+                  <span class="label-text font-semibold">背景模糊程度</span>
+                  <span class="label-text" id="appearance-blur-value">{settings.appearance.blur}px</span>
+                </label>
+                <input
+                  id="appearance-blur"
+                  name="blur"
+                  type="range"
+                  min={APPEARANCE_RANGES.blur.min}
+                  max={APPEARANCE_RANGES.blur.max}
+                  step={1}
+                  value={settings.appearance.blur}
+                  class="range range-primary tm-appearance-range"
+                />
+              </div>
+              <div>
+                <span class="label"><span class="label-text font-semibold">主色</span></span>
+                <div class="flex flex-wrap items-center gap-2">
+                  {PRIMARY_PRESETS.map((preset) => (
+                    <button
+                      type="button"
+                      class={`tm-swatch${settings.appearance.primary === preset.value ? " is-active" : ""}`}
+                      data-primary-preset={preset.value}
+                      style={`background:${preset.value}`}
+                      aria-label={`主色 ${preset.name} ${preset.value}`}
+                      aria-pressed={settings.appearance.primary === preset.value ? "true" : "false"}
+                      title={`${preset.name} ${preset.value}`}
+                    ></button>
+                  ))}
+                  <input
+                    id="appearance-primary-color"
+                    type="color"
+                    value={settings.appearance.primary}
+                    class="tm-color-input"
+                    aria-label="自定义主色"
+                  />
+                  <input
+                    id="appearance-primary-text"
+                    name="primary"
+                    type="text"
+                    value={settings.appearance.primary}
+                    maxlength={7}
+                    pattern="#[0-9a-fA-F]{6}"
+                    class="input input-bordered w-28"
+                    aria-label="主色色值（#rrggbb）"
+                  />
+                </div>
+                <p class="mt-1 text-sm opacity-60">链接、按钮、标记与选中态使用主色；过浅的颜色会自动加深到可读对比度。</p>
+              </div>
+              <div class="tm-appearance-preview" aria-label="外观预览">
+                <article class="tm-post">
+                  <div class="tm-post-head">
+                    {settings.avatar ? (
+                      <img class="tm-post-avatar" src={settings.avatar.url} width={38} height={38} alt="" loading="lazy" decoding="async" />
+                    ) : (
+                      <span class="tm-post-avatar tm-post-avatar-fallback" aria-hidden="true">
+                        {[...settings.site_name.trim()][0] ?? "T"}
+                      </span>
+                    )}
+                    <span class="tm-post-author">{settings.site_name}</span>
+                    <span class="tm-post-marks">
+                      <span class="tm-pinned-badge">置顶</span>
+                    </span>
+                  </div>
+                  <div class="tm-markdown tm-post-body">
+                    <p>
+                      这是外观预览卡片，拖动滑杆或换主色立刻能看到效果，
+                      <a href="/photos">链接长这样</a>。
+                    </p>
+                  </div>
+                  <div class="tm-post-foot">
+                    <time class="tm-post-time">2026-12-29 00:15</time>
+                  </div>
+                </article>
+              </div>
+              <p class="min-h-6 text-success" id="appearance-status" aria-live="polite"></p>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary">
+                  保存外观
+                </button>
+                <button type="button" class="btn btn-ghost" id="appearance-reset">
+                  恢复默认
                 </button>
               </div>
             </form>

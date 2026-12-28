@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import { ASSETS } from "../generated/assets";
+import { appearanceCss } from "../lib/appearance";
 import { jsonForHtml } from "../lib/util";
 import type { SiteSettings } from "../types";
 
@@ -58,6 +59,13 @@ export function Layout(props: {
           <meta name="robots" content="noindex, nofollow" />
         ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
+        {/* Appearance settings (2026-12-29): server-clamped numbers +
+            validated hex only, injected as CSS variables after app.css
+            so front/admin/login/photos all share them; the dark block
+            inside keeps the system-scheme flip. */}
+        <style
+          dangerouslySetInnerHTML={{ __html: appearanceCss(settings.appearance) }}
+        />
         {kind === "public" ? (
           <noscript>
             <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible}"}</style>
@@ -113,6 +121,14 @@ export function Layout(props: {
               Muse
             </a>{" "}
             驱动
+          </p>
+          {/* Small links line (2026-12-29 照片墙): 照片墙 · 登录/管理后台.
+              The two original lines keep their wording; the login entry
+              moved here so it is not duplicated. */}
+          <p class="tm-footer-links">
+            <a class="tm-footer-link" href="/photos">
+              照片墙
+            </a>
             {kind === "public" ? (
               <>
                 <span aria-hidden="true"> · </span>
@@ -141,6 +157,8 @@ export function Layout(props: {
                   lightboxJs: ASSETS.lightboxJs,
                   lightboxCss: ASSETS.lightboxCss,
                   siteTimezone: settings.site_timezone,
+                  siteName: settings.site_name,
+                  avatarUrl: settings.avatar?.url ?? null,
                 }),
               }}
             />

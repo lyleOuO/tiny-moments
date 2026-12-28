@@ -64,6 +64,7 @@ describe("background image (2026-12-28)", () => {
       site_name: "Tiny Moments",
       site_description: "",
       site_timezone: "Asia/Shanghai",
+      appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
       cover: null,
       avatar: null,
       background: {

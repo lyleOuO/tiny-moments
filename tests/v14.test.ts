@@ -21,6 +21,7 @@ const settings: SiteSettings = {
   site_timezone: "Asia/Shanghai",
   cover: null,
   avatar: null, background: null,
+  appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
 };
 
 function mediaRow(index: number): MediaRow {
@@ -98,22 +99,26 @@ describe("feed layout rules (PRD v1.4 4.4)", () => {
 });
 
 describe("post card (PRD v1.4 4.2 / 4.7)", () => {
-  it("has no detail/share entry; time floats top-right, no footer row", async () => {
+  it("has no detail/share entry; card head + bottom-left time (2026-12-29 卡片式)", async () => {
     const html = await PostCard({ post: postRow({}) }).toString();
     expect(html).not.toContain("详情");
     expect(html).not.toContain("旧标题");
     expect(html).not.toContain("生成长图");
     expect(html).not.toContain("仅自己可见");
     expect(html).toContain('class="tm-post-time"');
-    expect(html).toContain('class="tm-post-meta"');
-    expect(html).not.toContain("tm-post-footer");
-    // Meta precedes the body so it floats at the card's top-right.
-    expect(html.indexOf("tm-post-meta")).toBeLessThan(
+    expect(html).toContain('class="tm-post-head"');
+    expect(html).toContain('class="tm-post-foot"');
+    expect(html).not.toContain("tm-post-meta");
+    // Head (avatar + name) precedes the body; time sits in the foot.
+    expect(html.indexOf("tm-post-head")).toBeLessThan(
+      html.indexOf("tm-post-body"),
+    );
+    expect(html.indexOf("tm-post-foot")).toBeGreaterThan(
       html.indexOf("tm-post-body"),
     );
   });
 
-  it("private posts carry the lock badge beside the time", async () => {
+  it("private posts carry the lock badge in the card head", async () => {
     const html = await PostCard({
       post: postRow({ visibility: "private" }),
     }).toString();
@@ -141,7 +146,10 @@ describe("post card (PRD v1.4 4.2 / 4.7)", () => {
     }).toString();
     expect(html).not.toContain("data-collapsible");
     expect(html).not.toContain("全文");
-    expect(html).toContain("2026/12/28");
+    // Card time: full date-time bottom-left (relative 今天/昨天 keeps
+    // the clock; the fixture date is in the past relative to run time
+    // or yesterday — either way the time of day is present).
+    expect(html).toMatch(/(2026-12-28|昨天) 12:30/);
   });
 });
 

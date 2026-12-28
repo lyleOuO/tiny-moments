@@ -1,3 +1,7 @@
+import type { AppearanceSettings } from "./lib/appearance";
+
+export type { AppearanceSettings };
+
 export interface Env {
   DB: D1Database;
   MEDIA: R2Bucket;
@@ -105,6 +109,8 @@ export interface SiteSettings {
   avatar: (SiteAsset & { url: string }) | null;
   /** Full-site background image (2026-12-28); null = plain colour. */
   background: (SiteAsset & { url: string }) | null;
+  /** Veil / panel opacity, backdrop blur, primary colour (2026-12-29). */
+  appearance: AppearanceSettings;
 }
 
 export const MAX_IMAGES_PER_POST = 12;

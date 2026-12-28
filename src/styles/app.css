@@ -94,6 +94,14 @@
     --tm-on-cover: #ffffff;
     --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
+    /* Appearance settings (2026-12-29): defaults reproduce the look
+       before the sliders existed; the layout injects the saved values
+       as these same variables (light + dark) after this stylesheet. */
+    --tm-veil: 6%;
+    --tm-panel: 55%;
+    --tm-bg-blur: 3px;
+    --tm-card-shadow: 0 2px 14px rgb(31 35 40 / 0.07);
+
     /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
     --tm-space-1: 0.25rem;
     --tm-space-2: 0.5rem;
@@ -163,6 +171,9 @@
       --tm-info-soft: #1c2b4a;
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
+      --tm-veil: 20%;
+      --tm-panel: 60%;
+      --tm-card-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
     }
   }
 
@@ -271,12 +282,8 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: color-mix(in srgb, var(--tm-bg) 6%, transparent);
-  }
-  @media (prefers-color-scheme: dark) {
-    .tm-bg-layer::after {
-      background: color-mix(in srgb, var(--tm-bg) 20%, transparent);
-    }
+    /* Veil opacity is an appearance setting (default 6% / dark 20%). */
+    background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent);
   }
   body.tm-has-bg .tm-header,
   body.tm-has-bg .tm-main,
@@ -286,9 +293,11 @@
     margin-inline: auto;
     border: 1px solid color-mix(in srgb, var(--tm-border) 55%, transparent);
     border-radius: 24px;
-    background: color-mix(in srgb, var(--tm-bg) 55%, transparent);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+    /* Panel opacity + backdrop blur are appearance settings
+       (defaults 55% / dark 60% and 3px — the pre-slider look). */
+    background: color-mix(in srgb, var(--tm-bg) var(--tm-panel), transparent);
+    backdrop-filter: blur(var(--tm-bg-blur));
+    -webkit-backdrop-filter: blur(var(--tm-bg-blur));
     box-shadow: 0 8px 32px rgb(0 0 0 / 0.10);
   }
   body.tm-has-bg .tm-header,
@@ -313,11 +322,6 @@
       --tm-text: #f5f0e8;
       --tm-text-muted: #e6ddd0;
     }
-    body.tm-has-bg .tm-header,
-    body.tm-has-bg .tm-main,
-    body.tm-has-bg .tm-footer {
-      background: color-mix(in srgb, var(--tm-bg) 60%, transparent);
-    }
   }
   /* Two-line footer (PRD v1.5 4.8, 2026-12-28 真机反馈修订): intro
      line kept, powered-by line with Cloudflare / Muse external links. */
@@ -334,7 +338,8 @@
     line-height: 1.6;
   }
   .tm-footer-intro,
-  .tm-footer-powered {
+  .tm-footer-powered,
+  .tm-footer-links {
     margin: 0;
   }
   /* Padding grows the hit area to ~44px without adding layout height. */
@@ -719,49 +724,92 @@
     white-space: nowrap;
   }
 
-  /* ---- Feed: day groups + posts (PRD 4.2 / 4.3) ---------------------- */
-
+  /* ---- Feed: continuous cards (2026-12-29 卡片式) -------------------
+     Every post — feed, archive, pinned, detail, auto-loaded — is the
+     same frosted card (Rin Moments reference): translucent surface +
+     backdrop blur over a background image so the photo shows through,
+     solid surface without one; rounded, hairline border, light shadow,
+     restrained gap. No date-group headings: one continuous list, and
+     each card carries its own full date-time bottom-left. Pinned posts
+     differ only by their top-right marker. */
+  .tm-feed,
+  .tm-pinned-posts {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
   .tm-feed {
-    display: block;
-  }
-  .tm-day-group {
-    margin-top: var(--tm-space-5);
-  }
-  .tm-day-group:first-child {
     margin-top: var(--tm-space-3);
   }
-  .tm-day-group-title {
-    font-size: var(--tm-text-lg);
-    font-weight: 700;
-    line-height: 1.4;
-    color: var(--tm-text);
+  .tm-pinned {
+    margin-top: var(--tm-space-3);
   }
-  .tm-day-group .tm-post + .tm-post {
-    border-top: 1px solid var(--tm-border);
+  .tm-pinned + .tm-feed {
+    margin-top: 14px;
   }
 
   .tm-post {
-    padding-block: var(--tm-space-4);
+    padding: var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: 18px;
+    background: var(--tm-surface);
+    box-shadow: var(--tm-card-shadow);
     overflow-wrap: anywhere;
   }
-  /* Top-right meta (PRD v1.5 4.2, 2026-12-28 真机反馈修订): time
-     (private badge beside it) floats at the card's top-right, flush
-     with the body text right edge, taking no line of its own — body
-     text wraps around it, the image grid clears below it. */
-  .tm-post-meta {
-    float: right;
-    display: inline-flex;
+  body.tm-has-bg .tm-post {
+    border-color: color-mix(in srgb, var(--tm-border) 65%, transparent);
+    /* Card opacity shares the panel appearance slider. */
+    background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent);
+    backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
+    -webkit-backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
+  }
+  /* Card head: small avatar + site name left, markers right. The
+     avatar box is fixed-size so the head never shifts (no CLS). */
+  .tm-post-head {
+    display: flex;
     align-items: center;
     gap: var(--tm-space-2);
-    margin: calc(var(--tm-space-1) + 2px) 0 var(--tm-space-1)
-      var(--tm-space-3);
+    min-width: 0;
   }
-  .tm-post-time {
-    text-align: right;
-    color: var(--tm-text-muted);
-    font-size: var(--tm-text-sm);
-    line-height: 1.5;
+  .tm-post-avatar {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-primary-soft);
+    object-fit: cover;
+  }
+  @media (min-width: 768px) {
+    .tm-post-avatar {
+      width: 40px;
+      height: 40px;
+    }
+  }
+  .tm-post-avatar-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--tm-primary);
+    color: var(--tm-primary-text);
+    font-size: var(--tm-text-base);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .tm-post-author {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 700;
+    line-height: 1.35;
+    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .tm-post-marks {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--tm-space-2);
+    margin-left: auto;
+    padding-left: var(--tm-space-2);
   }
   .tm-private-badge,
   .tm-pinned-badge {
@@ -781,6 +829,16 @@
   }
   .tm-pinned-badge {
     color: var(--tm-primary);
+  }
+  /* Card foot: full date-time bottom-left. */
+  .tm-post-foot {
+    margin-top: var(--tm-space-3);
+  }
+  .tm-post-time {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.5;
+    white-space: nowrap;
   }
 
   /* Pinned posts + year/month archive + auto-load + back-to-top
@@ -844,12 +902,6 @@
     font-weight: 600;
     text-decoration: none;
   }
-  .tm-pinned {
-    border-bottom: 1px solid var(--tm-border);
-  }
-  .tm-pinned-posts .tm-post + .tm-post {
-    border-top: 1px solid var(--tm-border);
-  }
   .tm-load-more-wrap {
     margin-top: var(--tm-space-2);
     text-align: center;
@@ -895,7 +947,6 @@
      height. It fades out over 2.6s (forwards) and app.ts / admin.ts
      remove the class on the same timer; reduced-motion keeps a brief
      static wash until that timer fires (see the media block below). */
-  .tm-post.is-located,
   .tm-admin-post-row.is-located {
     border-radius: var(--tm-radius-md);
     background: color-mix(in oklab, var(--tm-primary-soft) 62%, transparent);
@@ -903,8 +954,16 @@
       color-mix(in oklab, var(--tm-primary) 45%, transparent);
     animation: tm-located-fade 2.6s ease-out forwards;
   }
+  /* On a card the highlight is a primary-tinted border + soft inset
+     ring over the card's own surface, fading back to the plain card. */
+  .tm-post.is-located {
+    border-color: color-mix(in oklab, var(--tm-primary) 55%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--tm-primary) 40%, transparent),
+      var(--tm-card-shadow);
+    animation: tm-located-card-fade 2.6s ease-out forwards;
+  }
   .tm-post-more {
-    clear: right;
     display: inline-flex;
     align-items: center;
     min-height: var(--tm-touch-target);
@@ -932,7 +991,7 @@
     text-underline-offset: 3px;
   }
   .tm-post-body {
-    margin-top: var(--tm-space-1);
+    margin-top: var(--tm-space-3);
   }
   /* Feed collapse: 6 lines at 1.7 line-height (PRD v1.4 4.2). Full HTML
      stays in the page; app.ts measures and only keeps this class on
@@ -957,7 +1016,6 @@
     display: grid;
     gap: 6px;
     margin-top: var(--tm-space-3);
-    clear: right;
   }
   .tm-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1159,6 +1217,145 @@
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) del {
     opacity: 0.75;
+  }
+
+  /* ---- Photo wall /photos (2026-12-29) -------------------------------
+     CSS-columns masonry: natural ratios preserved, width/height attrs
+     reserve each box (no CLS), 2 columns at 375px, 3 wider. Each item
+     is a mini card with a caption row (date + 原动态 link). */
+  .tm-photos-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--tm-space-2) var(--tm-space-3);
+    margin-bottom: var(--tm-space-3);
+  }
+  .tm-photos-title {
+    font-size: var(--tm-text-xl);
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .tm-photos-count {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-photo-wall {
+    columns: 2;
+    column-gap: 12px;
+  }
+  @media (min-width: 640px) {
+    .tm-photo-wall {
+      columns: 3;
+    }
+  }
+  .tm-photo {
+    break-inside: avoid;
+    margin: 0 0 12px;
+    padding: 6px 6px 2px;
+    border: 1px solid var(--tm-border);
+    border-radius: 16px;
+    background: var(--tm-surface);
+    box-shadow: var(--tm-card-shadow);
+  }
+  body.tm-has-bg .tm-photo {
+    border-color: color-mix(in srgb, var(--tm-border) 65%, transparent);
+    background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent);
+    backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
+    -webkit-backdrop-filter: blur(var(--tm-bg-blur)) saturate(1.15);
+  }
+  .tm-photo-item {
+    border-radius: 11px;
+  }
+  .tm-photo-item img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .tm-photo-lock {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: var(--tm-radius-full);
+    background: rgb(0 0 0 / 0.55);
+    color: #ffffff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    pointer-events: none;
+  }
+  .tm-photo-lock svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .tm-photo-caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--tm-space-2);
+    padding: 4px 4px 2px;
+    color: var(--tm-text-muted);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+  .tm-photo-caption time {
+    white-space: nowrap;
+  }
+  /* Padding grows the hit area toward 44px without growing the row. */
+  .tm-photo-origin {
+    padding: 0.65rem 0.3rem;
+    margin: -0.65rem -0.3rem;
+    color: var(--tm-primary);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .tm-photo-origin:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* ---- Appearance settings (admin 站点 section) ----------------------- */
+  .tm-appearance-range {
+    width: 100%;
+    min-height: var(--tm-touch-target);
+  }
+  .tm-swatch {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 2px solid var(--tm-border);
+    border-radius: var(--tm-radius-full);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-swatch.is-active {
+    border-color: var(--tm-text);
+    box-shadow: 0 0 0 2px var(--tm-surface), 0 0 0 4px var(--tm-text);
+  }
+  .tm-color-input {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 2px;
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+    cursor: pointer;
+  }
+  /* Preview sits on a checker of the page background so panel/veil
+     changes read even before saving; the card inside is a real .tm-post. */
+  .tm-appearance-preview {
+    padding: var(--tm-space-3);
+    border: 1px dashed var(--tm-border);
+    border-radius: var(--tm-radius-lg);
+    background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), var(--tm-surface-muted));
   }
 
   /* ---- Writing desk (PRD 5.3 / 5.4) ----------------------------------- */
@@ -1579,6 +1776,20 @@
   100% {
     background: transparent;
     box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+@keyframes tm-located-card-fade {
+  0%,
+  55% {
+    border-color: color-mix(in oklab, var(--tm-primary) 55%, transparent);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--tm-primary) 40%, transparent),
+      var(--tm-card-shadow);
+  }
+  100% {
+    border-color: var(--tm-border);
+    box-shadow: var(--tm-card-shadow);
   }
 }
 

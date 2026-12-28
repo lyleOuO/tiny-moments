@@ -360,3 +360,71 @@ export function formatTimeOfDay(ts: number, timeZone = "Asia/Shanghai"): string 
     hour12: false,
   }).format(new Date(ts));
 }
+
+// ------------------------------------------------- card time + photo wall
+
+/**
+ * Card footer time (2026-12-29 卡片式): full date-time in the site
+ * timezone at the card's bottom-left — 今天/昨天 keep the clock time so
+ * the moment stays unambiguous (今天 00:15), older posts show the whole
+ * date (2026-12-29 00:15). A misconfigured timezone falls back to
+ * Asia/Shanghai instead of breaking the feed.
+ */
+export function formatCardTime(
+  ts: number,
+  now = Date.now(),
+  timeZone = "Asia/Shanghai",
+): string {
+  const render = (tz: string): string => {
+    const key = dayKey(ts, tz);
+    const time = formatTimeOfDay(ts, tz);
+    if (key === dayKey(now, tz)) return `今天 ${time}`;
+    if (key === dayKey(now - 24 * 60 * 60 * 1000, tz)) return `昨天 ${time}`;
+    return `${key} ${time}`;
+  };
+  try {
+    return render(timeZone);
+  } catch {
+    return render("Asia/Shanghai");
+  }
+}
+
+/**
+ * Photo-wall cursor: one image's position in the wall order (post
+ * created_at DESC, post id DESC, then the post's own image order).
+ * Pinned posts mix in by post time — no separate pinned section.
+ */
+export interface PhotoCursor {
+  c: number; // post created_at
+  p: string; // post id
+  s: number; // media sort_order
+  i: string; // media id
+}
+
+export function encodePhotoCursor(cursor: PhotoCursor): string {
+  return base64UrlEncode(new TextEncoder().encode(JSON.stringify(cursor)));
+}
+
+export function decodePhotoCursor(
+  value: string | null | undefined,
+): PhotoCursor | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(
+      new TextDecoder().decode(base64UrlDecode(value)),
+    ) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof (parsed as PhotoCursor).c === "number" &&
+      typeof (parsed as PhotoCursor).p === "string" &&
+      typeof (parsed as PhotoCursor).s === "number" &&
+      typeof (parsed as PhotoCursor).i === "string"
+    ) {
+      return parsed as PhotoCursor;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

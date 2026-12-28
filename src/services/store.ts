@@ -8,9 +8,15 @@ import {
 import { renderMarkdown } from "../lib/markdown";
 import { canTransition, type MediaStatus } from "../lib/media-state";
 import {
+  normalizeAppearance,
+  type AppearanceSettings,
+} from "../lib/appearance";
+import {
   archiveMonthsFromTimestamps,
   decodeCursor,
+  decodePhotoCursor,
   encodeCursor,
+  encodePhotoCursor,
   type ArchiveMonth,
 } from "../lib/util";
 import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings } from "../types";
@@ -45,7 +51,7 @@ function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar" | "bac
 
 export async function getSettings(env: Env): Promise<SiteSettings> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'background_media')",
+    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur', 'appearance_primary')",
   ).all<{ key: string; value: string }>();
   const map = new Map(rows.results.map((r) => [r.key, r.value]));
   return {
@@ -55,6 +61,15 @@ export async function getSettings(env: Env): Promise<SiteSettings> {
     cover: parseSiteAsset(map.get("cover_media"), "cover"),
     avatar: parseSiteAsset(map.get("avatar_media"), "avatar"),
     background: parseSiteAsset(map.get("background_media"), "background"),
+    // Appearance sliders (2026-12-29): stored as plain site_settings
+    // keys (no migration); anything missing/illegal normalises to the
+    // defaults that reproduce the pre-settings look.
+    appearance: normalizeAppearance({
+      veil: map.get("appearance_veil"),
+      panel: map.get("appearance_panel"),
+      blur: map.get("appearance_blur"),
+      primary: map.get("appearance_primary"),
+    }),
   };
 }
 
@@ -69,6 +84,17 @@ export async function setSetting(env: Env, key: string, value: string | null): P
   )
     .bind(key, value, Date.now())
     .run();
+}
+
+/** Persist appearance sliders (already normalised by the caller). */
+export async function setAppearance(
+  env: Env,
+  appearance: AppearanceSettings,
+): Promise<void> {
+  await setSetting(env, "appearance_veil", String(appearance.veil));
+  await setSetting(env, "appearance_panel", String(appearance.panel));
+  await setSetting(env, "appearance_blur", String(appearance.blur));
+  await setSetting(env, "appearance_primary", appearance.primary);
 }
 
 // ------------------------------------------------------------------- posts
@@ -188,6 +214,80 @@ export async function listArchiveMonths(
     rows.results.map((row) => row.created_at),
     timeZone,
   );
+}
+
+export interface PhotoWallItem {
+  media: MediaRow;
+  postId: string;
+  postCreatedAt: number;
+  /** 'public' | 'private' — private items only reach the admin. */
+  visibility: string;
+}
+
+/**
+ * Photo wall (2026-12-29): every ready image of every visible post,
+ * newest post first (pinned posts mix in by post time, never repeated),
+ * each post's images in their own order. Visitors get public posts
+ * only; the admin also gets private ones (marked with a lock in the
+ * UI). Same visibility口径 as the feed/detail/media proxy — the wall
+ * never widens access, it only lists what the viewer may already open.
+ */
+export async function listPhotos(
+  env: Env,
+  cursorValue: string | null | undefined,
+  limit: number,
+  includePrivate = false,
+): Promise<{ photos: PhotoWallItem[]; nextCursor: string | null; total: number }> {
+  const cursor = decodePhotoCursor(cursorValue);
+  const clauses = ["m.status = 'ready'", "p.deleted_at IS NULL"];
+  const binds: unknown[] = [];
+  if (!includePrivate) clauses.push("p.visibility = 'public'");
+  if (cursor) {
+    clauses.push(
+      `(p.created_at < ? OR (p.created_at = ? AND p.id < ?)
+        OR (p.created_at = ? AND p.id = ? AND (m.sort_order > ? OR (m.sort_order = ? AND m.id > ?))))`,
+    );
+    binds.push(cursor.c, cursor.c, cursor.p, cursor.c, cursor.p, cursor.s, cursor.s, cursor.i);
+  }
+  const where = clauses.join(" AND ");
+  const [rows, countRow] = await Promise.all([
+    env.DB.prepare(
+      `SELECT m.*, p.created_at AS post_created_at, p.visibility AS post_visibility
+       FROM media m JOIN posts p ON p.id = m.post_id
+       WHERE ${where}
+       ORDER BY p.created_at DESC, p.id DESC, m.sort_order ASC, m.id ASC
+       LIMIT ?`,
+    )
+      .bind(...binds, limit + 1)
+      .all<MediaRow & { post_created_at: number; post_visibility: string }>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM media m JOIN posts p ON p.id = m.post_id
+       WHERE m.status = 'ready' AND p.deleted_at IS NULL${
+         includePrivate ? "" : " AND p.visibility = 'public'"
+       }`,
+    ).first<{ n: number }>(),
+  ]);
+  const page = rows.results.slice(0, limit);
+  const hasMore = rows.results.length > limit;
+  const last = page[page.length - 1];
+  return {
+    photos: page.map((row) => ({
+      media: row,
+      postId: row.post_id,
+      postCreatedAt: row.post_created_at,
+      visibility: row.post_visibility,
+    })),
+    nextCursor:
+      hasMore && last
+        ? encodePhotoCursor({
+            c: last.post_created_at,
+            p: last.post_id,
+            s: last.sort_order,
+            i: last.id,
+          })
+        : null,
+    total: countRow?.n ?? 0,
+  };
 }
 
 export async function getPost(

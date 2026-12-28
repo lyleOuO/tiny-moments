@@ -1,24 +1,30 @@
 import { likelyLongPost } from "../lib/feed-layout";
 import { renderMarkdown } from "../lib/markdown";
-import { formatDateTime, formatTimeOfDay } from "../lib/util";
+import { formatCardTime } from "../lib/util";
 import type { PostWithMedia } from "../services/store";
+import type { SiteSettings } from "../types";
 import { ImageGrid } from "./image-grid";
 
 /**
- * One moment (PRD v1.5 4.2/4.3/4.7, 2026-12-28 真机反馈修订): no
- * title, no detail button, no sharing entry. Long feed bodies collapse
- * behind 「全文」. Time (with the private lock marker beside it, admin
- * only — visitors never receive private posts) floats at the card's
- * top-right, flush with the body text's right edge, taking no line of
- * its own; body text wraps around it. Detail shows full date/time, no
- * collapse.
+ * One moment as a card (2026-12-29 卡片式, after the Rin Moments
+ * reference): frosted translucent card (solid surface without a
+ * background image), small round avatar + site name top-left, pinned /
+ * private markers top-right, body + image grid (max 3 +N, PhotoSwipe,
+ * 「全文」 collapse unchanged), full date-time bottom-left. Pinned and
+ * normal posts share the exact same card — only the marker differs.
+ * No date-group headings anywhere: the feed is a continuous card list.
+ * Detail is the same card with the body uncollapsed.
  */
 export function PostCard(props: {
   post: PostWithMedia;
+  settings?: SiteSettings;
   detail?: boolean;
   located?: boolean;
 }) {
   const { post, detail } = props;
+  const settings = props.settings;
+  const siteName = settings?.site_name ?? "Tiny Moments";
+  const initial = [...siteName.trim()][0] ?? "T";
   const hasBody = post.content.trim().length > 0;
   const maybeLong = !detail && hasBody && likelyLongPost(post.content);
   const isPrivate = post.visibility === "private";
@@ -29,49 +35,63 @@ export function PostCard(props: {
       id={`post-${post.id}`}
       data-post-id={post.id}
     >
-      <div class="tm-post-meta">
-        {isPinned ? (
-          <span class="tm-pinned-badge">
-            <svg
-              class="tm-pinned-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 4h6l-1 7 3 3H7l3-3-1-7Z" />
-              <path d="M12 14v7" />
-            </svg>
-            置顶
+      <div class="tm-post-head">
+        {settings?.avatar ? (
+          <img
+            class="tm-post-avatar"
+            src={settings.avatar.url}
+            width={38}
+            height={38}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <span class="tm-post-avatar tm-post-avatar-fallback" aria-hidden="true">
+            {initial}
+          </span>
+        )}
+        <span class="tm-post-author">{siteName}</span>
+        {isPinned || isPrivate ? (
+          <span class="tm-post-marks">
+            {isPinned ? (
+              <span class="tm-pinned-badge">
+                <svg
+                  class="tm-pinned-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 4h6l-1 7 3 3H7l3-3-1-7Z" />
+                  <path d="M12 14v7" />
+                </svg>
+                置顶
+              </span>
+            ) : null}
+            {isPrivate ? (
+              <span class="tm-private-badge">
+                <svg
+                  class="tm-private-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="5" y="11" width="14" height="9" rx="2" />
+                  <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                </svg>
+                仅自己可见
+              </span>
+            ) : null}
           </span>
         ) : null}
-        {isPrivate ? (
-          <span class="tm-private-badge">
-            <svg
-              class="tm-private-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="5" y="11" width="14" height="9" rx="2" />
-              <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-            </svg>
-            仅自己可见
-          </span>
-        ) : null}
-        <time
-          class="tm-post-time"
-          datetime={new Date(post.created_at).toISOString()}
-        >
-          {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
-        </time>
       </div>
       {hasBody ? (
         detail ? (
@@ -99,6 +119,18 @@ export function PostCard(props: {
         )
       ) : null}
       <ImageGrid post={post} detail={detail} />
+      <div class="tm-post-foot">
+        <time
+          class="tm-post-time"
+          datetime={new Date(post.created_at).toISOString()}
+        >
+          {formatCardTime(
+            post.created_at,
+            Date.now(),
+            settings?.site_timezone ?? "Asia/Shanghai",
+          )}
+        </time>
+      </div>
     </article>
   );
 }

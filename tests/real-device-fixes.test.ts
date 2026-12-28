@@ -24,10 +24,16 @@ function ruleBody(selector: string): string {
 
 describe("locate highlight is lightweight and fades (real-device fix 1)", () => {
   it("uses a 1px inset ring + faint wash, no outline/offset, 2.6s forwards", () => {
-    const body = ruleBody(".tm-post.is-located,");
-    expect(body).toContain("box-shadow: inset 0 0 0 1px");
-    expect(body).toContain("animation: tm-located-fade 2.6s ease-out forwards");
+    // 2026-12-29 卡片式: the card variant tints its border + inset ring
+    // and fades back to the plain card; the admin row keeps the wash.
+    const body = ruleBody(".tm-post.is-located {");
+    expect(body).toContain("inset 0 0 0 1px");
+    expect(body).toContain("border-color:");
+    expect(body).toContain(
+      "animation: tm-located-card-fade 2.6s ease-out forwards",
+    );
     expect(body).not.toContain("outline");
+    expect(css).toContain("@keyframes tm-located-card-fade");
     expect(css).toContain("@keyframes tm-located-fade");
   });
 

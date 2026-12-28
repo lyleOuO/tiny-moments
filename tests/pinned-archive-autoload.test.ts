@@ -122,6 +122,7 @@ describe("pinned posts (2026-12-29)", () => {
       cover: null,
       avatar: null,
       background: null,
+      appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
     };
     const json = buildExportJson(settings, [pinned], "https://example.com", 0);
     expect(json.posts[0].pinned).toBe(true);
@@ -205,12 +206,20 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
   it("background veil is thin; panel keeps text readable", () => {
     // 2026-12-29 slimming: image unblurred, veil 6%/20%, panel
     // 55%/60% inset 8px so the image frames the content on phones.
+    // Appearance sliders later that day moved those numbers into CSS
+    // variables with the identical defaults (injected per site).
     expect(css).toContain("filter: saturate(1.02)");
     expect(css).not.toContain("blur(2px)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 6%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 20%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 55%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 60%, transparent)");
+    expect(css).toContain("--tm-veil: 6%");
+    expect(css).toContain("--tm-veil: 20%");
+    expect(css).toContain("--tm-panel: 55%");
+    expect(css).toContain("--tm-panel: 60%");
+    expect(css).toContain(
+      "background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent)",
+    );
+    expect(css).toContain(
+      "background: color-mix(in srgb, var(--tm-bg) var(--tm-panel), transparent)",
+    );
     expect(css).toContain("width: calc(100% - 16px)");
     expect(css).toContain("--tm-text-muted: #1f262e");
     expect(css).not.toContain("var(--tm-bg) 62%");

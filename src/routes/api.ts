@@ -6,6 +6,7 @@ import {
   validateDualImage,
   validateSiteAsset,
 } from "../lib/images";
+import { normalizeAppearance } from "../lib/appearance";
 import { renderMarkdown } from "../lib/markdown";
 import {
   decodeCursor,
@@ -39,6 +40,7 @@ import {
   markMediaDeleting,
   runCleanup,
   serializePost,
+  setAppearance,
   setSetting,
   transitionMedia,
 } from "../services/store";
@@ -936,6 +938,7 @@ function publicSettings(settings: Awaited<ReturnType<typeof getSettings>>) {
     cover_url: settings.cover?.url ?? null,
     avatar_url: settings.avatar?.url ?? null,
     background_url: settings.background?.url ?? null,
+    appearance: settings.appearance,
   };
 }
 
@@ -958,6 +961,24 @@ api.put("/settings", requireAdminApi, async (c) => {
       return fail(c, 400, "invalid_input", "站点时区不正确。");
     }
   }
+  return ok(c, publicSettings(await getSettings(c.env)));
+});
+
+/**
+ * Appearance save (2026-12-29): same admin-session + CSRF pattern as the
+ * other settings writes. Values are clamped to their slider ranges and
+ * an illegal hex falls back to the default colour server-side, so a
+ * hand-crafted request can never inject CSS or break the layout.
+ */
+api.put("/settings/appearance", requireAdminApi, async (c) => {
+  const body = await readJson(c);
+  const appearance = normalizeAppearance({
+    veil: body?.veil,
+    panel: body?.panel,
+    blur: body?.blur,
+    primary: body?.primary,
+  });
+  await setAppearance(c.env, appearance);
   return ok(c, publicSettings(await getSettings(c.env)));
 });
 

@@ -18,6 +18,7 @@ const settings: SiteSettings = {
   cover: null,
   avatar: null,
   background: null,
+  appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
 };
 
 function mediaRow(partial: Partial<MediaRow>): MediaRow {
