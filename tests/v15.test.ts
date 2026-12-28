@@ -120,7 +120,6 @@ describe("private draft + export (PRD v1.5 4.7)", () => {
       site_timezone: "Asia/Shanghai",
       cover: null,
       avatar: null,
-      appearance: { primary: "#0f766e" },
     };
     const post: PostWithMedia = {
       id: "p9",

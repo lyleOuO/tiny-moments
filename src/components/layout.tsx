@@ -1,6 +1,5 @@
 import type { Child } from "hono/jsx";
 import { ASSETS } from "../generated/assets";
-import { appearanceCss } from "../lib/appearance";
 import { jsonForHtml } from "../lib/util";
 import type { SiteSettings } from "../types";
 
@@ -51,18 +50,12 @@ export function Layout(props: {
         {/* Browser chrome follows the system scheme (明暗跟随系统,
             no manual switch — owner removed the footer capsule
             2026-12-29); media-scoped theme-color needs no JS. */}
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbfe" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0a1f" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
         {meta.noindex || kind !== "public" ? (
           <meta name="robots" content="noindex, nofollow" />
         ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
-        {/* Appearance (primary colour): validated hex only, injected
-            as CSS variables after app.css so front/admin/login/photos
-            all share it; the dark block keeps the system-scheme flip. */}
-        <style
-          dangerouslySetInnerHTML={{ __html: appearanceCss(settings.appearance) }}
-        />
         {kind === "public" ? (
           <noscript>
             <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible}"}</style>

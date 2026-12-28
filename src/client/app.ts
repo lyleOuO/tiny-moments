@@ -397,7 +397,7 @@ function installExpandToggle(): void {
 
 /**
  * Whole-card click to detail (2026-12-29, owner request): feed /
- * archive / pinned / auto-loaded cards carry data-detail-href; a click
+ * pinned / auto-loaded cards carry data-detail-href; a click
  * anywhere on the card navigates EXCEPT on interactive descendants —
  * images (lightbox), body links, the 全文/收起 toggle, buttons and
  * form controls keep their own behaviour — and never while the reader
@@ -589,7 +589,6 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
  * as the manual/retry control (and as a real link it still paginates
  * with JS disabled). One in-flight request at a time; a failure stops
  * auto-load until the reader taps retry, so a dead network cannot spin.
- * Archive views carry data-month so paging stays inside that month.
  * Appended cards reuse appendPost, so 全文 collapse, broken-image
  * notes and the delegated lightbox all keep working.
  */
@@ -601,7 +600,6 @@ function installLoadMore(): void {
   if (!loadMore || !timeline) return;
   const status = document.getElementById("load-more-status");
   const sentinel = document.getElementById("load-more-sentinel");
-  const month = loadMore.getAttribute("data-month");
   let loading = false;
   let failed = false;
   let observer: IntersectionObserver | null = null;
@@ -623,9 +621,8 @@ function installLoadMore(): void {
     loadMore!.textContent = "加载中…";
     if (status) status.textContent = "加载中…";
     try {
-      const monthQuery = month ? `&month=${encodeURIComponent(month)}` : "";
       const res = await fetch(
-        `/api/posts?limit=10&cursor=${encodeURIComponent(cursor)}${monthQuery}`,
+        `/api/posts?limit=10&cursor=${encodeURIComponent(cursor)}`,
       );
       const body = (await res.json()) as {
         ok: boolean;
@@ -642,7 +639,7 @@ function installLoadMore(): void {
       document.dispatchEvent(new CustomEvent("tm:posts-appended"));
       if (data.next_cursor) {
         loadMore!.setAttribute("data-cursor", data.next_cursor);
-        loadMore!.href = `/?${month ? `month=${month}&` : ""}cursor=${encodeURIComponent(data.next_cursor)}`;
+        loadMore!.href = `/?cursor=${encodeURIComponent(data.next_cursor)}`;
         loadMore!.textContent = "加载更多";
         if (status) status.textContent = "";
       } else {

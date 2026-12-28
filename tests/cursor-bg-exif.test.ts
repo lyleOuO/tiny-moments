@@ -51,7 +51,8 @@ describe("background image removed (2026-12-29)", () => {
     expect(pages).not.toContain('id="appearance-veil"');
     expect(pages).not.toContain('id="appearance-panel"');
     expect(pages).not.toContain('id="appearance-blur"');
-    expect(pages).toContain('id="appearance-primary-color"');
+    expect(pages).not.toContain('id="appearance-primary-color"');
+    expect(pages).not.toContain('id="appearance-form"');
   });
 
   it("no bg layer / halo / frosted card; plain solid page + solid card", () => {
@@ -66,18 +67,17 @@ describe("background image removed (2026-12-29)", () => {
     expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
   });
 
-  it("export has no background; appearance is primary only", () => {
+  it("export has no background and no appearance", () => {
     const settings: SiteSettings = {
       site_name: "Tiny Moments",
       site_description: "",
       site_timezone: "Asia/Shanghai",
-      appearance: { primary: "#0f766e" },
       cover: null,
       avatar: null,
     };
     const out = buildExportJson(settings, [], "https://example.com", 0);
     expect(out.site).not.toHaveProperty("background");
-    expect(out.site.appearance).toEqual({ primary: "#0f766e" });
+    expect(out.site).not.toHaveProperty("appearance");
   });
 
   it("legacy background keys/object are swept by maintenance", () => {
@@ -85,7 +85,8 @@ describe("background image removed (2026-12-29)", () => {
     expect(store).toContain("sweepLegacyBackground");
     expect(store).toContain('parsed.key.startsWith("site/background/")');
     expect(store).toContain("legacyBackgroundKeysRemoved");
-    expect(store).not.toContain("'background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur', 'appearance_primary'");
+    // Stored appearance_primary is swept too (appearance settings removed).
+    expect(store).toContain("'appearance_primary'");
   });
 });
 

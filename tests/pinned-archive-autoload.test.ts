@@ -6,15 +6,8 @@ import { describe, expect, it } from "vitest";
 import { loadDraft, saveDraft, type DraftStorage } from "../src/client/local-draft";
 import { PostCard } from "../src/components/post-card";
 import { buildExportJson, buildExportMarkdown } from "../src/lib/export-data";
+import { resolveEditedCreatedAt } from "../src/lib/util";
 import {
-  archiveMonthsFromTimestamps,
-  monthKey,
-  monthRange,
-  parseMonthKey,
-  resolveEditedCreatedAt,
-} from "../src/lib/util";
-import {
-  listArchiveMonths,
   listPinnedPosts,
   listPosts,
   serializePost,
@@ -122,7 +115,6 @@ describe("pinned posts (2026-12-29)", () => {
       site_timezone: "Asia/Shanghai",
       cover: null,
       avatar: null,
-          appearance: { primary: "#0f766e" },
     };
     const json = buildExportJson(settings, [pinned], "https://example.com", 0);
     expect(json.posts[0].pinned).toBe(true);
@@ -153,47 +145,25 @@ describe("pinned posts (2026-12-29)", () => {
   });
 });
 
-describe("year/month archive (2026-12-29)", () => {
-  it("month keys/ranges follow the site timezone, not UTC", () => {
-    // 2026-12-01 00:30 Shanghai = 2026-11-30 16:30 UTC.
-    const ts = Date.UTC(2026, 10, 30, 16, 30);
-    expect(monthKey(ts)).toBe("2026-12");
-    const range = monthRange("2026-12")!;
-    expect(range.start).toBe(Date.UTC(2026, 10, 30, 16, 0));
-    expect(range.end).toBe(Date.UTC(2026, 11, 31, 16, 0));
-    expect(ts).toBeGreaterThanOrEqual(range.start);
-    expect(ts).toBeLessThan(range.end);
-    expect(parseMonthKey("2026-13")).toBeNull();
-    expect(parseMonthKey("2026-1")).toBeNull();
-    expect(parseMonthKey("nope")).toBeNull();
-    expect(archiveMonthsFromTimestamps([ts, ts, Date.UTC(2026, 10, 1)])).toEqual([
-      { key: "2026-12", year: 2026, month: 12, count: 2 },
-      { key: "2026-11", year: 2026, month: 11, count: 1 },
-    ]);
-  });
-
-  it("archive counts: visitors public only, admin includes private", async () => {
-    const env = makeEnv();
-    expect(await listArchiveMonths(env, false)).toEqual([
-      { key: "2026-12", year: 2026, month: 12, count: 4 },
-      { key: "2026-11", year: 2026, month: 11, count: 1 },
-    ]);
-    expect(await listArchiveMonths(env, true)).toEqual([
-      { key: "2026-12", year: 2026, month: 12, count: 6 },
-      { key: "2026-11", year: 2026, month: 11, count: 1 },
-    ]);
-  });
-
-  it("archive list stays in-month and keeps pinned in chronological place", async () => {
-    const env = makeEnv();
-    const range = monthRange("2026-12")!;
-    const { posts } = await listPosts(env, null, 10, false, { range });
-    expect(posts.map((p) => p.id)).toEqual([
-      "normal-1",
-      "normal-2",
-      "pin-new",
-      "pin-old",
-    ]);
+describe("year/month archive (removed 2026-12-29 by user request)", () => {
+  it("no archive row, no ?month= filter, no archive code remains", () => {
+    const pages = readFileSync("src/routes/pages.tsx", "utf8");
+    expect(pages).not.toContain("tm-archive");
+    expect(pages).not.toContain("listArchiveMonths");
+    expect(pages).not.toContain('c.req.query("month")');
+    expect(pages).not.toContain("data-month");
+    const api = readFileSync("src/routes/api.ts", "utf8");
+    expect(api).not.toContain("invalid_month");
+    expect(api).not.toContain('c.req.query("month")');
+    const app = readFileSync("src/client/app.ts", "utf8");
+    expect(app).not.toContain("data-month");
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).not.toContain(".tm-archive");
+    const store = readFileSync("src/services/store.ts", "utf8");
+    expect(store).not.toContain("listArchiveMonths");
+    const util = readFileSync("src/lib/util.ts", "utf8");
+    expect(util).not.toContain("archiveMonthsFromTimestamps");
+    expect(util).not.toContain("parseMonthKey");
   });
 });
 
@@ -213,26 +183,18 @@ describe("plain background + auto-load wiring (2026-12-29)", () => {
     expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
   });
 
-  it("archive is one scrolling text row; pinned has no box or title", () => {
-    expect(css).toContain("flex-wrap: nowrap");
-    expect(css).toContain("overflow-x: auto");
-    expect(css).toContain("scrollbar-width: none");
-    expect(css).toContain(".tm-archive-chip.is-active");
-    expect(css).toContain("border-bottom-color: var(--tm-accent)");
-    expect(css).toContain("background: var(--tm-secondary)");
+  it("pinned has no box or title", () => {
     expect(css).not.toContain(".tm-pinned-title");
     expect(pages).not.toContain("tm-pinned-title");
-    expect(pages).toContain("tm-archive-count");
   });
 
-  it("auto-load: observer, in-flight guard, failure stops auto retry, month scope", () => {
+  it("auto-load: observer, in-flight guard, failure stops auto retry", () => {
     expect(app).toContain("new IntersectionObserver");
     expect(app).toContain('rootMargin: "600px 0px"');
     expect(app).toContain("if (loading || !loadMore!.isConnected) return");
     expect(app).toContain("entries.some((entry) => entry.isIntersecting) && !failed");
     expect(app).toContain("重试加载");
-    expect(app).toContain("data-month");
-    expect(app).toContain("month=${encodeURIComponent(month)}");
+    expect(app).not.toContain("data-month");
     expect(app).toContain("installBackToTop");
     expect(app).toContain("window.scrollY <= window.innerHeight");
     // No-JS fallback: load-more is a real link with a cursor href.
@@ -240,15 +202,15 @@ describe("plain background + auto-load wiring (2026-12-29)", () => {
     expect(pages).toContain('id="load-more-sentinel"');
     expect(pages).toContain('id="back-to-top"');
     expect(pages).toContain("tm-pinned");
-    expect(pages).toContain("tm-archive");
+    expect(pages).not.toContain("tm-archive");
   });
 
   it("API: pinned in payload/hash, pin toggle, pinned_posts first page only", () => {
     expect(api).toContain("pinned: input.pinned");
     expect(api).toContain('api.post("/posts/:id/pin"');
     expect(api).toContain("pinned_posts: pinnedPosts.map(serializePost)");
-    expect(api).toContain("!month && !cursor ? await listPinnedPosts");
-    expect(api).toContain("excludePinned: !month");
+    expect(api).toContain("!cursor ? await listPinnedPosts");
+    expect(api).toContain("excludePinned: true");
   });
 
   it("Scripting v1.0.3: pin toggle, draft field, pinned section", () => {

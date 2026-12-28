@@ -71,22 +71,22 @@
 @layer base {
   /* ---- Design tokens (PRD 7.6): the single source of visual truth ---- */
   :root {
-    /* Colors — owner palette 2026-12-29 (Realtime Colors):
-       text #050315 / background #fbfbfe / primary #2f27ce /
-       secondary #dedcff / accent #433bff; muted/border/shadow are
-       indigo-tinted derivations, body text contrast >= 4.5:1. */
-    --tm-bg: #fbfbfe;
+    /* Colors — fixed minimal white (2026-12-29, owner request;
+       appearance settings removed): white ground, near-black text,
+       neutral grey border/muted, links/buttons/selected in neutral
+       dark grey-black. No indigo anywhere. */
+    --tm-bg: #ffffff;
     --tm-surface: #ffffff;
-    --tm-surface-muted: #efeeff;
-    --tm-text: #050315;
-    --tm-text-muted: #55536e;
-    --tm-border: #d8d5fa;
-    --tm-primary: #2f27ce;
-    --tm-primary-hover: #433bff;
-    --tm-primary-soft: #dedcff;
+    --tm-surface-muted: #f4f4f5;
+    --tm-text: #18181b;
+    --tm-text-muted: #52525b;
+    --tm-border: #e4e4e7;
+    --tm-primary: #18181b;
+    --tm-primary-hover: #3f3f46;
+    --tm-primary-soft: #f4f4f5;
     --tm-primary-text: #ffffff;
-    --tm-secondary: #dedcff;
-    --tm-accent: #433bff;
+    --tm-secondary: #f4f4f5;
+    --tm-accent: #27272a;
     --tm-danger: #b42318;
     --tm-danger-hover: #912018;
     --tm-danger-soft: #fef3f2;
@@ -94,12 +94,12 @@
     --tm-success-soft: #ecfdf3;
     --tm-warning: #b54708;
     --tm-warning-soft: #fffaeb;
-    --tm-info: #2f27ce;
-    --tm-info-soft: #ececfe;
+    --tm-info: #27272a;
+    --tm-info-soft: #f4f4f5;
     --tm-on-cover: #ffffff;
     --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
-    --tm-card-shadow: 0 1px 3px rgb(5 3 21 / 0.05), 0 6px 20px rgb(47 39 206 / 0.06);
+    --tm-card-shadow: 0 1px 3px rgb(24 24 27 / 0.05), 0 6px 20px rgb(24 24 27 / 0.06);
 
     /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
     --tm-space-1: 0.25rem;
@@ -124,8 +124,8 @@
     --tm-leading: 1.7;
 
     /* Shadows — only where needed (avatar, publish bar, dialogs). */
-    --tm-shadow-sm: 0 1px 2px rgb(5 3 21 / 0.08);
-    --tm-shadow-md: 0 8px 24px rgb(5 3 21 / 0.16);
+    --tm-shadow-sm: 0 1px 2px rgb(24 24 27 / 0.08);
+    --tm-shadow-md: 0 8px 24px rgb(24 24 27 / 0.16);
 
     /* Layout sizes (PRD 4.1 / 4.2). */
     --tm-content-width: 680px;
@@ -150,29 +150,28 @@
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      /* Dark: same indigo family — deep indigo ground, light text,
-         primary/accent lifted for >= 4.5:1 small text on cards. */
-      --tm-bg: #0b0a1f;
-      --tm-surface: #15132e;
-      --tm-surface-muted: #1e1b3d;
-      --tm-text: #f4f3ff;
-      --tm-text-muted: #b8b4d6;
-      --tm-border: #2e2a55;
-      --tm-primary: #8b85ff;
-      --tm-primary-hover: #9d97ff;
-      --tm-primary-soft: #26215c;
-      --tm-primary-text: #050315;
-      --tm-secondary: #26215c;
-      --tm-accent: #9d97ff;
+      /* Dark: neutral black/white, system scheme only. */
+      --tm-bg: #09090b;
+      --tm-surface: #18181b;
+      --tm-surface-muted: #27272a;
+      --tm-text: #fafafa;
+      --tm-text-muted: #a1a1aa;
+      --tm-border: #2e2e33;
+      --tm-primary: #fafafa;
+      --tm-primary-hover: #e4e4e7;
+      --tm-primary-soft: #27272a;
+      --tm-primary-text: #09090b;
+      --tm-secondary: #27272a;
+      --tm-accent: #fafafa;
       --tm-danger: #f97066;
       --tm-danger-hover: #fda29b;
-      --tm-danger-soft: #3a1d2e;
+      --tm-danger-soft: #3a1d1d;
       --tm-success: #32d583;
       --tm-success-soft: #102e2a;
       --tm-warning: #fdb022;
       --tm-warning-soft: #382a12;
-      --tm-info: #9d97ff;
-      --tm-info-soft: #211d4d;
+      --tm-info: #e4e4e7;
+      --tm-info-soft: #27272a;
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
       --tm-card-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 6px 20px rgb(0 0 0 / 0.3);
@@ -541,16 +540,12 @@
     height: var(--tm-cover-height);
     background: var(--tm-surface-muted);
   }
-  /* No-cover fallback: primary-token gradient, same box, no collapse. */
+  /* No-cover fallback: neutral dark gradient, same box, no collapse;
+     the white name stays readable on it in both schemes. */
   .tm-cover-fallback {
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      135deg,
-      var(--tm-primary) 0%,
-      var(--tm-primary-hover) 58%,
-      color-mix(in oklab, var(--tm-primary-hover) 72%, var(--tm-text)) 100%
-    );
+    background: linear-gradient(135deg, #52525b 0%, #27272a 58%, #09090b 100%);
   }
   .tm-cover-img {
     position: absolute;
@@ -628,11 +623,14 @@
     flex: 1 1 auto;
     min-width: 0;
     /* Reserve the avatar + gap so name/description can never slide
-       underneath the avatar, however long they are (375px included);
-       bottom padding lifts the text back inside the cover, above the
-       hanging avatar's midline. */
+       underneath the avatar, however long they are (375px included).
+       2026-12-29 owner request: the name sits down where the
+       description used to be (just inside the cover's bottom edge)
+       and the description moves one line below it, under the cover
+       beside the hanging avatar — hence the small bottom padding
+       instead of lifting the whole block inside the cover. */
     max-width: calc(100% - var(--tm-avatar-size) - var(--tm-space-3));
-    padding-bottom: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2));
+    padding-bottom: var(--tm-space-3);
     text-align: right;
   }
   .tm-cover-name {
@@ -659,17 +657,18 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 1;
     overflow: hidden;
-    color: var(--tm-on-cover-muted);
+    /* Below the cover on the plain page background (white / neutral
+       dark), so muted text colour and no cover shadow. */
+    color: var(--tm-text-muted);
     font-size: var(--tm-text-sm);
     line-height: 1.55;
-    text-shadow:
-      0 1px 3px rgb(0 0 0 / 0.65),
-      0 2px 12px rgb(0 0 0 / 0.55);
   }
 
   /* Weibo-style info row: counts / latest update, no social chrome. */
   .tm-profile-meta {
-    /* Clear the avatar hanging half below the cover. */
+    /* Clear the avatar hanging half below the cover (the description
+       under the name ends above the avatar bottom, so this also
+       clears it at 375px and desktop). */
     margin-top: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2));
     display: flex;
     flex-wrap: wrap;
@@ -687,8 +686,8 @@
   }
 
   /* ---- Feed: continuous cards (2026-12-29 卡片式) -------------------
-     Every post — feed, archive, pinned, detail, auto-loaded — is the
-     same solid card (white on light, deep surface on dark; background
+     Every post — feed, pinned, detail, auto-loaded — is the
+     same solid card (white on light, neutral dark surface on dark; background
      image + frosted glass removed 2026-12-29): rounded, hairline
      border, light shadow, restrained gap. No date-group headings: one
      continuous list, each card carries its full date-time bottom-left.
@@ -814,70 +813,9 @@
     text-underline-offset: 3px;
   }
 
-  /* Pinned posts + year/month archive + auto-load + back-to-top
-     (2026-12-29; slimmed same day after the owner's screenshot: archive
-     is one quiet row of small text links that scrolls sideways, pinned
-     posts read exactly like normal posts with only the top-right
-     marker — no pills, no box, no section title). */
-  .tm-archive {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: var(--tm-space-4);
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .tm-archive::-webkit-scrollbar {
-    display: none;
-  }
-  .tm-archive-chip {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 0.3em;
-    min-height: var(--tm-touch-target);
-    padding-inline: 2px;
-    border-bottom: 2px solid transparent;
-    color: var(--tm-text-muted);
-    font-size: var(--tm-text-sm);
-    font-weight: 500;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-  .tm-archive-chip.is-active {
-    border-bottom-color: var(--tm-accent);
-    border-radius: var(--tm-radius-full);
-    background: var(--tm-secondary);
-    padding-inline: 10px;
-    color: var(--tm-primary);
-    font-weight: 700;
-  }
-  .tm-archive-count {
-    opacity: 0.6;
-    font-size: 0.8125rem;
-    font-weight: 400;
-  }
-  .tm-archive-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--tm-space-2) var(--tm-space-3);
-    margin-top: var(--tm-space-2);
-  }
-  .tm-archive-title {
-    font-size: var(--tm-text-lg);
-    font-weight: 700;
-  }
-  .tm-archive-back {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tm-touch-target);
-    color: var(--tm-primary);
-    font-size: var(--tm-text-sm);
-    font-weight: 600;
-    text-decoration: none;
-  }
+  /* Pinned posts + auto-load + back-to-top (year/month archive row
+     removed 2026-12-29 at owner request; pinned posts read exactly
+     like normal posts with only the top-right marker). */
   .tm-load-more-wrap {
     margin-top: var(--tm-space-2);
     text-align: center;
@@ -1336,39 +1274,6 @@
     margin-top: var(--tm-space-1);
     font-size: var(--tm-text-sm);
     color: rgb(255 255 255 / 0.82);
-  }
-
-  /* ---- Appearance settings (admin 站点 section, primary colour) ------ */
-  .tm-swatch {
-    flex: none;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 2px solid var(--tm-border);
-    border-radius: var(--tm-radius-full);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .tm-swatch.is-active {
-    border-color: var(--tm-text);
-    box-shadow: 0 0 0 2px var(--tm-surface), 0 0 0 4px var(--tm-text);
-  }
-  .tm-color-input {
-    flex: none;
-    width: 44px;
-    height: 44px;
-    padding: 2px;
-    border: 1px solid var(--tm-border);
-    border-radius: var(--tm-radius-md);
-    background: var(--tm-surface);
-    cursor: pointer;
-  }
-  /* Preview card is a real .tm-post on the plain page background. */
-  .tm-appearance-preview {
-    padding: var(--tm-space-3);
-    border: 1px dashed var(--tm-border);
-    border-radius: var(--tm-radius-lg);
-    background: var(--tm-bg);
   }
 
   /* ---- Writing desk (PRD 5.3 / 5.4) ----------------------------------- */
@@ -1964,49 +1869,6 @@
 }
 
   /* ---- Chapter 21 (2026-12-29) ----------------------------------- */
-  .tm-on-this-day {
-    margin-top: var(--tm-space-2);
-    padding: var(--tm-space-3) var(--tm-space-4);
-    border: 1px solid var(--tm-border);
-    border-radius: 18px;
-    background: var(--tm-surface);
-    box-shadow: var(--tm-card-shadow);
-  }
-  .tm-on-this-day-title {
-    font-size: var(--tm-text-sm);
-    font-weight: 700;
-    color: var(--tm-primary);
-  }
-  .tm-on-this-day-list {
-    display: flex;
-    flex-direction: column;
-    margin-top: var(--tm-space-1);
-  }
-  .tm-on-this-day-item {
-    display: flex;
-    align-items: center;
-    gap: var(--tm-space-3);
-    min-height: var(--tm-touch-target);
-    padding-block: var(--tm-space-2);
-    color: var(--tm-text);
-    text-decoration: none;
-  }
-  .tm-on-this-day-item + .tm-on-this-day-item { border-top: 1px solid var(--tm-border); }
-  .tm-on-this-day-thumb {
-    flex: none;
-    width: 56px;
-    height: 56px;
-    border-radius: var(--tm-radius-md);
-    object-fit: cover;
-  }
-  .tm-on-this-day-body { display: flex; min-width: 0; flex-direction: column; }
-  .tm-on-this-day-meta { color: var(--tm-text-muted); font-size: var(--tm-text-sm); }
-  .tm-on-this-day-excerpt {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 1.55;
-  }
   .tm-detail-nav {
     display: flex;
     flex-wrap: wrap;
@@ -2041,7 +1903,7 @@
     color: var(--tm-text);
     box-shadow: var(--tm-shadow-md);
   }
-  .tm-delete-dialog::backdrop { background: rgb(5 3 21 / 0.45); }
+  .tm-delete-dialog::backdrop { background: rgb(9 9 11 / 0.45); }
   .tm-delete-dialog-box { padding: var(--tm-space-5); }
   .tm-delete-dialog-box h3 { font-size: var(--tm-text-lg); font-weight: 700; }
   .tm-delete-dialog-box p { margin-top: var(--tm-space-3); line-height: 1.6; }

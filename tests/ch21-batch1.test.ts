@@ -8,11 +8,8 @@ import {
   countContentChars,
   deleteUndoUntil,
   editorCountLabel,
-  onThisDayMonthDays,
-  yearsAgoLabel,
 } from "../src/lib/enhancements";
-import { zonedDayRange } from "../src/lib/util";
-import { finalizeExpiredDeletes, listOnThisDay } from "../src/services/store";
+import { finalizeExpiredDeletes } from "../src/services/store";
 import type { Env } from "../src/types";
 
 function makeEnv() {
@@ -130,38 +127,19 @@ describe("21.9 writing-desk counts", () => {
   });
 });
 
-describe("21.7 on this day", () => {
-  it("visitor: prior-year public only; admin also private; today/deleted excluded", async () => {
-    const { env, now } = makeEnv();
-    const visitor = await listOnThisDay(env, false, "Asia/Shanghai", now);
-    expect(visitor.map((p) => p.id)).toEqual(["last-year", "two-years"]);
-    const admin = await listOnThisDay(env, true, "Asia/Shanghai", now);
-    expect(admin.map((p) => p.id)).toEqual(["secret-day", "last-year", "two-years"]);
-    expect(yearsAgoLabel(2025, 2026)).toBe("1 年前");
-  });
-
-  it("no same-day posts -> empty (no placeholder block)", async () => {
-    const { env, sh } = makeEnv();
-    const none = await listOnThisDay(env, true, "Asia/Shanghai", sh(2026, 6, 15, 12));
-    expect(none).toEqual([]);
+describe("21.7 on this day (removed 2026-12-29 by user request)", () => {
+  it("no card, no query, no helpers, no styles remain", () => {
     const pages = readFileSync("src/routes/pages.tsx", "utf8");
-    expect(pages).toContain("onThisDay.length > 0");
-    expect(pages).toContain("那年今日");
-  });
-
-  it("leap口径: Feb 28 non-leap also matches prior Feb 29", async () => {
-    expect(onThisDayMonthDays({ year: 2025, month: 2, day: 28 }, 2024)).toEqual([
-      { month: 2, day: 28 },
-      { month: 2, day: 29 },
-    ]);
-    expect(onThisDayMonthDays({ year: 2024, month: 2, day: 29 }, 2023)).toEqual([]);
-    const { env, sh } = makeEnv();
-    const hits = await listOnThisDay(env, false, "Asia/Shanghai", sh(2025, 2, 28, 12));
-    expect(hits.map((p) => p.id)).toEqual(["leap"]);
-    // Day range is site-tz exact.
-    const range = zonedDayRange(2025, 12, 29, "Asia/Shanghai")!;
-    expect(range.start).toBe(Date.UTC(2025, 11, 28, 16));
-    expect(range.end - range.start).toBe(24 * 3600 * 1000);
+    expect(pages).not.toContain("那年今日");
+    expect(pages).not.toContain("listOnThisDay");
+    expect(pages).not.toContain("tm-on-this-day");
+    const store = readFileSync("src/services/store.ts", "utf8");
+    expect(store).not.toContain("listOnThisDay");
+    const enhancements = readFileSync("src/lib/enhancements.ts", "utf8");
+    expect(enhancements).not.toContain("onThisDayMonthDays");
+    expect(enhancements).not.toContain("yearsAgoLabel");
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).not.toContain(".tm-on-this-day");
   });
 });
 

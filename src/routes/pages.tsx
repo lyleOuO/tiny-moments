@@ -4,7 +4,6 @@ import { CoverProfile } from "../components/cover-profile";
 import { Layout, NotFoundPage } from "../components/layout";
 import { PhotoWallGroups } from "../components/photo-wall";
 import { PostCard } from "../components/post-card";
-import { APPEARANCE_DEFAULTS, PRIMARY_PRESETS } from "../lib/appearance";
 import {
   buildExportJson,
   buildExportMarkdown,
@@ -28,10 +27,7 @@ import {
   firstLineExcerpt,
   formatDateTime,
   jsonForHtml,
-  monthRange,
-  parseMonthKey,
 } from "../lib/util";
-import { yearsAgoLabel, zonedDateParts } from "../lib/enhancements";
 import { MOOD_OPTIONS, moodOption, normalizeSearchKeyword } from "../lib/post-meta";
 import type { PostWithMedia } from "../services/store";
 import { isAdmin } from "../middleware/auth";
@@ -43,10 +39,8 @@ import {
   getSiteStats,
   getStorageStats,
   listAllPostsForExport,
-  listArchiveMonths,
   listOptimizeCandidates,
   listRevisions,
-  listOnThisDay,
   listPhotos,
   listPinnedPosts,
   listPosts,
@@ -71,22 +65,14 @@ pages.get("/", async (c) => {
   const settings = await getSettings(c.env);
   const admin = await isAdmin(c);
   const locateId = c.req.query("locate") ?? null;
-  const month = parseMonthKey(c.req.query("month"));
-  const range = month ? monthRange(month.key, settings.site_timezone) : null;
   const cursorParam = c.req.query("cursor") ?? null;
   const startCursor =
     cursorParam && decodeCursor(cursorParam) ? cursorParam : null;
-  const showDiscovery = !month && !startCursor && !locateId;
-  const [stats, archiveMonths, pinnedPosts, onThisDay] = await Promise.all([
+  const [stats, pinnedPosts] = await Promise.all([
     getSiteStats(c.env),
-    listArchiveMonths(c.env, admin, settings.site_timezone),
-    // Pinned section: homepage first page only. Archive views do not
-    // repeat it (pinned posts appear in their month, marked); no-JS
-    // cursor pages do not repeat it either.
-    !month && !startCursor ? listPinnedPosts(c.env, admin) : Promise.resolve([]),
-    showDiscovery
-      ? listOnThisDay(c.env, admin, settings.site_timezone)
-      : Promise.resolve([]),
+    // Pinned section: homepage first page only; no-JS cursor pages do
+    // not repeat it either.
+    !startCursor ? listPinnedPosts(c.env, admin) : Promise.resolve([]),
   ]);
   const locateInPinned =
     locateId !== null && pinnedPosts.some((post) => post.id === locateId);
@@ -102,8 +88,7 @@ pages.get("/", async (c) => {
     let cursor: string | null = locateId ? null : startCursor;
     for (let page = 0; page < 20; page++) {
       const result = await listPosts(c.env, cursor, PAGE_SIZE, admin, {
-        excludePinned: !month,
-        range,
+        excludePinned: true,
       });
       posts = posts.concat(result.posts);
       nextCursor = result.nextCursor;
@@ -118,7 +103,7 @@ pages.get("/", async (c) => {
     }
   }
   const loadMoreHref = nextCursor
-    ? `/?${month ? `month=${month.key}&` : ""}cursor=${encodeURIComponent(nextCursor)}`
+    ? `/?cursor=${encodeURIComponent(nextCursor)}`
     : null;
   return c.html(
     <Layout
@@ -137,78 +122,6 @@ pages.get("/", async (c) => {
         imageCount={stats.imageCount}
         latestAt={stats.latestAt}
       />
-      {onThisDay.length > 0 ? (
-        <section class="tm-on-this-day" aria-label="那年今日">
-          <h2 class="tm-on-this-day-title">那年今日</h2>
-          <ul class="tm-on-this-day-list">
-            {onThisDay.map((post) => {
-              const years = yearsAgoLabel(
-                zonedDateParts(post.created_at, settings.site_timezone).year,
-                zonedDateParts(Date.now(), settings.site_timezone).year,
-              );
-              const excerpt =
-                excerptFromMarkdown(post.content, 80) || "图片动态";
-              const thumb = post.media[0] ? mediaUrls(post.media[0]).thumbUrl : null;
-              return (
-                <li>
-                  <a class="tm-on-this-day-item" href={`/post/${post.id}`}>
-                    {thumb ? (
-                      <img
-                        class="tm-on-this-day-thumb"
-                        src={thumb}
-                        alt=""
-                        width={56}
-                        height={56}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    ) : null}
-                    <span class="tm-on-this-day-body">
-                      <span class="tm-on-this-day-meta">
-                        {years}
-                        {post.visibility === "private" ? " · 仅自己可见" : ""}
-                        {post.pinned_at ? " · 置顶" : ""}
-                      </span>
-                      <span class="tm-on-this-day-excerpt">{excerpt}</span>
-                    </span>
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-      {archiveMonths.length > 0 ? (
-        <nav class="tm-archive" aria-label="年月归档">
-          <a
-            class={`tm-archive-chip${month ? "" : " is-active"}`}
-            href="/"
-            aria-current={month ? undefined : "page"}
-          >
-            全部
-          </a>
-          {archiveMonths.map((entry) => (
-            <a
-              class={`tm-archive-chip${month?.key === entry.key ? " is-active" : ""}`}
-              href={`/?month=${entry.key}`}
-              aria-current={month?.key === entry.key ? "page" : undefined}
-            >
-              {entry.year}年{entry.month}月
-              <span class="tm-archive-count">{entry.count}</span>
-            </a>
-          ))}
-        </nav>
-      ) : null}
-      {month ? (
-        <div class="tm-archive-head">
-          <h2 class="tm-archive-title">
-            {month.year}年{month.month}月
-          </h2>
-          <a class="tm-archive-back" href="/">
-            ← 返回全部
-          </a>
-        </div>
-      ) : null}
       {pinnedPosts.length > 0 ? (
         <section class="tm-pinned" aria-label="置顶动态">
           <div class="tm-pinned-posts">
@@ -221,18 +134,8 @@ pages.get("/", async (c) => {
       {posts.length === 0 ? (
         pinnedPosts.length === 0 ? (
           <section class="tm-empty">
-            <p class="tm-empty-title">
-              {month ? "这个月还没有动态。" : "还没有动态。"}
-            </p>
-            <p>
-              {month ? (
-                <a class="tm-archive-back" href="/">
-                  ← 返回全部
-                </a>
-              ) : (
-                "第一篇小瞬间，马上就来。"
-              )}
-            </p>
+            <p class="tm-empty-title">还没有动态。</p>
+            <p>第一篇小瞬间，马上就来。</p>
           </section>
         ) : null
       ) : (
@@ -253,7 +156,6 @@ pages.get("/", async (c) => {
                 class="tm-btn tm-btn-secondary"
                 href={loadMoreHref ?? undefined}
                 data-cursor={nextCursor}
-                data-month={month?.key}
               >
                 加载更多
               </a>
@@ -421,7 +323,7 @@ pages.get("/photos", async (c) => {
         <section class="tm-empty">
           <p class="tm-empty-title">还没有照片。</p>
           <p>
-            <a class="tm-archive-back" href="/">
+            <a class="tm-back-link" href="/">
               ← 返回首页
             </a>
           </p>
@@ -868,89 +770,6 @@ pages.get("/admin/settings", async (c) => {
           </div>
         </section>
 
-        <section class="card mt-4 border border-base-300 bg-base-100" aria-label="外观">
-          <div class="card-body">
-            <h2 class="card-title text-lg">外观</h2>
-            <p class="text-sm opacity-60">
-              选择主色即时预览（当前页与下方示例卡片同步变化），保存后全站生效（前台、后台、登录、照片墙）。页面为纯色底、卡片为实色表面；明暗跟随系统。
-            </p>
-            <form
-              id="appearance-form"
-              class="flex flex-col gap-4"
-              data-default-primary={APPEARANCE_DEFAULTS.primary}
-            >
-              <div>
-                <span class="label"><span class="label-text font-semibold">主色</span></span>
-                <div class="flex flex-wrap items-center gap-2">
-                  {PRIMARY_PRESETS.map((preset) => (
-                    <button
-                      type="button"
-                      class={`tm-swatch${settings.appearance.primary === preset.value ? " is-active" : ""}`}
-                      data-primary-preset={preset.value}
-                      style={`background:${preset.value}`}
-                      aria-label={`主色 ${preset.name} ${preset.value}`}
-                      aria-pressed={settings.appearance.primary === preset.value ? "true" : "false"}
-                      title={`${preset.name} ${preset.value}`}
-                    ></button>
-                  ))}
-                  <input
-                    id="appearance-primary-color"
-                    type="color"
-                    value={settings.appearance.primary}
-                    class="tm-color-input"
-                    aria-label="自定义主色"
-                  />
-                  <input
-                    id="appearance-primary-text"
-                    name="primary"
-                    type="text"
-                    value={settings.appearance.primary}
-                    maxlength={7}
-                    pattern="#[0-9a-fA-F]{6}"
-                    class="input input-bordered w-28"
-                    aria-label="主色色值（#rrggbb）"
-                  />
-                </div>
-                <p class="mt-1 text-sm opacity-60">链接、按钮、标记与选中态使用主色；过浅的颜色会自动加深到可读对比度。</p>
-              </div>
-              <div class="tm-appearance-preview" aria-label="外观预览">
-                <article class="tm-post">
-                  <div class="tm-post-head">
-                    {settings.avatar ? (
-                      <img class="tm-post-avatar" src={settings.avatar.url} width={38} height={38} alt="" loading="lazy" decoding="async" />
-                    ) : (
-                      <span class="tm-post-avatar tm-post-avatar-fallback" aria-hidden="true">
-                        {[...settings.site_name.trim()][0] ?? "T"}
-                      </span>
-                    )}
-                    <span class="tm-post-author">{settings.site_name}</span>
-                    <span class="tm-post-marks">
-                      <span class="tm-pinned-badge">置顶</span>
-                    </span>
-                  </div>
-                  <div class="tm-markdown tm-post-body">
-                    <p>
-                      这是外观预览卡片，换主色立刻能看到效果，
-                      <a href="/photos">链接长这样</a>。
-                    </p>
-                  </div>
-                  <div class="tm-post-foot">
-                    <time class="tm-post-time">2026-12-29 00:15</time>
-                  </div>
-                </article>
-              </div>
-              <p class="min-h-6 text-success" id="appearance-status" aria-live="polite"></p>
-              <div class="flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary">
-                  保存外观
-                </button>
-                <button type="button" class="btn btn-ghost" id="appearance-reset">
-                  恢复默认
-                </button>
-              </div>
-            </form>
-          </div>
-        </section>
 
       </AdminShell>
     </Layout>,

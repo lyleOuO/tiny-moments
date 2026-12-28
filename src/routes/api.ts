@@ -6,7 +6,6 @@ import {
   validateDualImage,
   validateSiteAsset,
 } from "../lib/images";
-import { normalizeAppearance } from "../lib/appearance";
 import { canUndoDelete, deleteUndoUntil, DELETE_UNDO_WINDOW_MS } from "../lib/enhancements";
 import { renderMarkdown } from "../lib/markdown";
 import { parseCity, parseMood } from "../lib/post-meta";
@@ -18,9 +17,7 @@ import {
 } from "../lib/batch3";
 import {
   decodeCursor,
-  monthRange,
   newId,
-  parseMonthKey,
   newSessionToken,
   parsePostDate,
   resolveEditedCreatedAt,
@@ -53,7 +50,6 @@ import {
   revisionInsert,
   runCleanup,
   serializePost,
-  setAppearance,
   setSetting,
   transitionMedia,
 } from "../services/store";
@@ -430,23 +426,13 @@ async function handleListPosts(c: AppContext, includePrivate: boolean): Promise<
   if (cursor && !decodeCursor(cursor)) return fail(c, 400, "invalid_cursor", "分页游标无效。");
   const requested = Number(c.req.query("limit") ?? "10");
   const limit = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.floor(requested))) : 10;
-  // Archive scope (?month=YYYY-MM, site timezone): pinned posts stay in
-  // chronological position inside their month. Without a month, the
-  // normal feed excludes pinned posts and the first page carries them
-  // separately as pinned_posts — same口径 as the web homepage, no repeats
-  // across pages (pinned_posts only on the cursor-less first page).
-  const monthRaw = c.req.query("month") ?? null;
-  const month = monthRaw ? parseMonthKey(monthRaw) : null;
-  if (monthRaw && !month) return fail(c, 400, "invalid_month", "归档月份格式不正确。");
-  const settings = month ? await getSettings(c.env) : null;
-  const range = month ? monthRange(month.key, settings?.site_timezone) : null;
-  if (month && !range) return fail(c, 400, "invalid_month", "归档月份格式不正确。");
+  // The normal feed excludes pinned posts and the first page carries
+  // them separately as pinned_posts — same口径 as the web homepage, no
+  // repeats across pages (pinned_posts only on the cursor-less first page).
   const { posts, nextCursor } = await listPosts(c.env, cursor, limit, includePrivate, {
-    excludePinned: !month,
-    range,
+    excludePinned: true,
   });
-  const pinnedPosts =
-    !month && !cursor ? await listPinnedPosts(c.env, includePrivate) : [];
+  const pinnedPosts = !cursor ? await listPinnedPosts(c.env, includePrivate) : [];
   return ok(c, {
     posts: posts.map(serializePost),
     pinned_posts: pinnedPosts.map(serializePost),
@@ -1426,7 +1412,6 @@ function publicSettings(settings: Awaited<ReturnType<typeof getSettings>>) {
     site_timezone: settings.site_timezone,
     cover_url: settings.cover?.url ?? null,
     avatar_url: settings.avatar?.url ?? null,
-    appearance: settings.appearance,
   };
 }
 
@@ -1449,22 +1434,6 @@ api.put("/settings", requireAdminApi, async (c) => {
       return fail(c, 400, "invalid_input", "站点时区不正确。");
     }
   }
-  return ok(c, publicSettings(await getSettings(c.env)));
-});
-
-/**
- * Appearance save: primary colour only (background sliders removed
- * 2026-12-29; legacy veil/panel/blur fields are ignored). Same
- * admin-session + CSRF pattern as the other settings writes; an
- * illegal hex falls back to the default colour server-side, so a
- * hand-crafted request can never inject CSS.
- */
-api.put("/settings/appearance", requireAdminApi, async (c) => {
-  const body = await readJson(c);
-  const appearance = normalizeAppearance({
-    primary: body?.primary,
-  });
-  await setAppearance(c.env, appearance);
   return ok(c, publicSettings(await getSettings(c.env)));
 });
 

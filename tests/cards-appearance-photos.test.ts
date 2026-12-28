@@ -10,14 +10,6 @@ import {
   groupPhotosByMonth,
 } from "../src/components/photo-wall";
 import { PostCard } from "../src/components/post-card";
-import {
-  APPEARANCE_DEFAULTS,
-  appearanceCss,
-  appearanceVars,
-  contrastRatio,
-  normalizeAppearance,
-  normalizeHexColor,
-} from "../src/lib/appearance";
 import { buildExportJson, buildExportMarkdown } from "../src/lib/export-data";
 import { decodePhotoCursor, formatCardTime } from "../src/lib/util";
 import { listPhotos, type PostWithMedia } from "../src/services/store";
@@ -38,7 +30,6 @@ const settings: SiteSettings = {
     size: 1000,
     url: "/site/avatar?v=a1",
   },
-  appearance: { ...APPEARANCE_DEFAULTS },
 };
 
 function postRow(overrides: Partial<PostWithMedia> = {}): PostWithMedia {
@@ -119,104 +110,74 @@ describe("card feed (2026-12-29 卡片式)", () => {
   });
 });
 
-describe("appearance settings (2026-12-29)", () => {
-  it("defaults: indigo palette in both schemes, no veil/panel/blur vars", () => {
-    const { light, dark } = appearanceVars(APPEARANCE_DEFAULTS);
-    expect(light).toMatchObject({ primary: "#2f27ce", secondary: "#dedcff", accent: "#433bff", primaryHover: "#433bff", primarySoft: "#dedcff" });
-    expect(dark).toMatchObject({ primary: "#8b85ff", secondary: "#26215c", accent: "#9d97ff" });
-    expect(contrastRatio(dark.primary, "#15132e")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(light.primary, "#dedcff")).toBeGreaterThanOrEqual(4.5);
-    expect(light).not.toHaveProperty("veil");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-primary:#2f27ce");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-secondary:#dedcff");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-accent:#433bff");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-veil");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-panel");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-bg-blur");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
-      "@media (prefers-color-scheme:dark)",
-    );
+describe("fixed minimal white, no appearance settings (2026-12-29)", () => {
+  const css = readFileSync("src/styles/app.css", "utf8");
+
+  it("white light tokens, neutral dark tokens, no indigo anywhere in CSS", () => {
+    expect(css).toContain("--tm-bg: #ffffff");
+    expect(css).toContain("--tm-surface: #ffffff");
+    expect(css).toContain("--tm-text: #18181b");
+    expect(css).toContain("--tm-text-muted: #52525b");
+    expect(css).toContain("--tm-border: #e4e4e7");
+    expect(css).toContain("--tm-primary: #18181b");
+    expect(css).toContain("--tm-secondary: #f4f4f5");
+    expect(css).toContain("--tm-accent: #27272a");
+    expect(css).toContain("--tm-bg: #09090b");
+    expect(css).toContain("--tm-surface: #18181b");
+    expect(css).toContain("--tm-text: #fafafa");
+    for (const indigo of ["#2f27ce", "#433bff", "#dedcff", "#fbfbfe", "#050315", "#0b0a1f", "#15132e", "#8b85ff", "#9d97ff"]) {
+      expect(css.toLowerCase()).not.toContain(indigo);
+    }
+    expect(css).not.toContain(".tm-swatch");
+    expect(css).not.toContain(".tm-appearance-preview");
   });
 
-  it("illegal primary falls back to default; legacy slider fields ignored", () => {
-    expect(normalizeAppearance({ primary: "red" })).toEqual(APPEARANCE_DEFAULTS);
-    expect(normalizeAppearance({ primary: "#12" })).toEqual(APPEARANCE_DEFAULTS);
-    expect(
-      normalizeAppearance({
-        primary: "#BE123C",
-        // @ts-expect-error legacy fields from old payloads are ignored
-        veil: 30,
-        panel: 80,
-        blur: 12,
-      }),
-    ).toEqual({ primary: "#be123c" });
-    expect(normalizeHexColor("#abc")).toBe("#aabbcc");
-    expect(normalizeHexColor("javascript:alert(1)")).toBeNull();
-    expect(normalizeHexColor("#0f766e;}</style><script>")).toBeNull();
-  });
-
-  it("custom primary: dark lightens it, small-text contrast stays >= 4.5", () => {
-    const { light, dark } = appearanceVars({
-      primary: "#facc15", // far too light for link text on white
-    });
-    expect(contrastRatio(light.primary, "#ffffff")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(dark.primary, "#15132e")).toBeGreaterThanOrEqual(4.5);
-    // A preset that already passes is untouched in light mode.
-    expect(
-      appearanceVars({ ...APPEARANCE_DEFAULTS, primary: "#be123c" }).light.primary,
-    ).toBe("#be123c");
-  });
-
-  it("layout injects primary site-wide; footer two lines, no capsule", async () => {
+  it("layout: white theme-color, no injected appearance vars; footer two lines", async () => {
     const html = await Layout({
-      settings: {
-        ...settings,
-        appearance: { primary: "#be123c" },
-      },
+      settings,
       kind: "public",
       meta: { title: "t", description: "d" },
       children: "x",
     }).toString();
-    expect(html).not.toContain("--tm-veil");
-    expect(html).not.toContain("--tm-panel");
-    expect(html).toContain("--tm-primary:#be123c");
-    // Footer capsule removed 2026-12-29: intro + powered-by only.
+    expect(html).toContain('content="#ffffff"');
+    expect(html).toContain('content="#09090b"');
+    expect(html).not.toContain("--tm-primary:");
     expect(html).not.toContain("tm-footer-capsule");
-    expect(html).not.toContain("data-theme-cycle");
-    expect(html).not.toContain("/dist/theme-");
-    expect(html).not.toContain('href="/photos"');
-    expect(html).not.toContain('href="/login"');
     expect(html).toContain("记录日常的小瞬间");
     expect(html).toContain("https://www.cloudflare.com");
     expect(html).toContain("https://muse.ai");
   });
 
-  it("admin 站点 section: primary presets/preview/reset only, no sliders/background; save endpoint exists", () => {
+  it("admin 站点 section and save endpoint are gone", () => {
     const pages = readFileSync("src/routes/pages.tsx", "utf8");
     const admin = readFileSync("src/client/admin.ts", "utf8");
     const api = readFileSync("src/routes/api.ts", "utf8");
-    expect(pages).toContain('id="appearance-form"');
-    expect(pages).not.toContain('id="appearance-veil"');
-    expect(pages).not.toContain('id="appearance-panel"');
-    expect(pages).not.toContain('id="appearance-blur"');
-    expect(pages).not.toContain('id="background-file"');
-    expect(pages).toContain("data-primary-preset");
-    expect(pages).toContain('id="appearance-primary-color"');
-    expect(pages).toContain("tm-appearance-preview");
-    expect(pages).toContain('id="appearance-reset"');
-    expect(admin).toContain("/api/settings/appearance");
-    expect(admin).toContain("appearanceVars");
-    expect(api).toContain('api.put("/settings/appearance", requireAdminApi');
-    expect(api).toContain("normalizeAppearance");
+    expect(pages).not.toContain('id="appearance-form"');
+    expect(pages).not.toContain("data-primary-preset");
+    expect(pages).not.toContain('aria-label="外观"');
+    expect(admin).not.toContain("/api/settings/appearance");
+    expect(api).not.toContain('"/settings/appearance"');
+    expect(api).not.toContain("appearance:");
   });
 
-  it("export JSON + Markdown include appearance", () => {
+  it("export JSON + Markdown carry no appearance", () => {
     const json = buildExportJson(settings, [], "https://example.com", 0);
-    expect(json.site.appearance).toEqual(APPEARANCE_DEFAULTS);
-    const md = buildExportMarkdown(settings, [], "https://example.com", 0);
-    expect(md).toContain("外观：主色 #2f27ce");
-    expect(md).not.toContain("遮罩");
+    expect(json.site).not.toHaveProperty("appearance");
     expect(json.site).not.toHaveProperty("background");
+    const md = buildExportMarkdown(settings, [], "https://example.com", 0);
+    expect(md).not.toContain("外观");
+    expect(md).not.toContain("主色");
+  });
+
+  it("cover: name down at old description row, description below cover", () => {
+    // Small bottom padding (was avatar/2 + space) drops the name to
+    // just inside the cover bottom; description renders below it on
+    // the page background in muted colour, avatar width reserved.
+    expect(css).toMatch(/\.tm-cover-text \{[^}]*padding-bottom: var\(--tm-space-3\)/s);
+    expect(css).toMatch(/\.tm-cover-text \{[^}]*max-width: calc\(100% - var\(--tm-avatar-size\) - var\(--tm-space-3\)\)/s);
+    expect(css).toMatch(/\.tm-cover-text \{[^}]*text-align: right/s);
+    expect(css).toMatch(/\.tm-cover-desc \{[^}]*color: var\(--tm-text-muted\)/s);
+    expect(css).not.toMatch(/\.tm-cover-desc \{[^}]*text-shadow/s);
   });
 });
 
@@ -540,10 +501,6 @@ describe("footer two lines + system dark (2026-12-29 capsule removed)", () => {
     expect(css).toMatch(/\.tm-profile-meta \{[^}]*align-items: baseline/);
     expect(css).toMatch(/\.tm-stat \{[^}]*line-height: 1\.3/);
     expect(css).toMatch(/\.tm-profile-updated \{[^}]*line-height: 1\.3/);
-    const appearance = readFileSync("src/lib/appearance.ts", "utf8");
-    expect(appearance).not.toContain("data-theme");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
-      "@media (prefers-color-scheme:dark){:root{",
-    );
+    expect(css).toContain("@media (prefers-color-scheme: dark)");
   });
 });

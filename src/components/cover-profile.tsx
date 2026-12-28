@@ -2,8 +2,9 @@ import type { SiteSettings } from "../types";
 
 /**
  * Home identity block (PRD v1.3 section 4.2): WeChat-style cover with the
- * avatar / site name / one-line description overlaid bottom-right
- * (PRD v1.4: avatar far right, name/description right-aligned), then a
+ * avatar / site name bottom-right with the one-line description
+ * below the name, under the cover (2026-12-29: name moved down to
+ * the old description row, description one line below it), then a
  * Weibo-style info row (post count, image count, latest update).
  * Deliberately no social chrome: no follow button, follower counts,
  * badges, like / comment / share entries, or visitor counts.

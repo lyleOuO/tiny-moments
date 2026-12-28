@@ -1,7 +1,6 @@
 /**
  * PRD v1.5 chapter 21, first batch pure helpers:
- * 21.4 delete undo window, 21.7 on-this-day,
- * 21.9 writing-desk counts. Kept dependency-free so unit tests can
+ * 21.4 delete undo window, 21.9 writing-desk counts. Kept dependency-free so unit tests can
  * pin the exact口径 without a database or DOM.
  */
 
@@ -33,55 +32,4 @@ export function editorCountLabel(content: string, imageCount: number, maxImages 
   return `${countContentChars(content)} 字（含 Markdown 符号） · ${imageCount}/${maxImages} 图${full}`;
 }
 
-export interface ZonedDateParts {
-  year: number;
-  month: number;
-  day: number;
-}
-
-export function zonedDateParts(ts: number, timeZone: string): ZonedDateParts {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(ts));
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
-
-function isLeapYear(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-/**
- * Month/day pairs that count as "on this day" for a prior year
- * (21.7闰年口径,定版): normally the same month/day; when today is
- * Feb 28 in a non-leap year, Feb 29 posts from leap years also match
- * (otherwise they would surface only every four years). When today
- * is Feb 29, only Feb 29 matches.
- */
-export function onThisDayMonthDays(
-  today: ZonedDateParts,
-  priorYear: number,
-): { month: number; day: number }[] {
-  const pairs = [{ month: today.month, day: today.day }];
-  if (
-    today.month === 2 &&
-    today.day === 28 &&
-    !isLeapYear(today.year) &&
-    isLeapYear(priorYear)
-  ) {
-    pairs.push({ month: 2, day: 29 });
-  }
-  // Feb 29 does not exist in a non-leap prior year: no pair at all.
-  return pairs.filter(
-    (p) => !(p.month === 2 && p.day === 29 && !isLeapYear(priorYear)),
-  );
-}
-
-export function yearsAgoLabel(postYear: number, currentYear: number): string {
-  const diff = currentYear - postYear;
-  return diff > 0 ? `${diff} 年前` : "今年";
-}
 

@@ -5,12 +5,6 @@
  * avatar) and storage statistics refresh.
  * No PhotoSwipe / EasyMDE on this page.
  */
-import {
-  appearanceVars,
-  normalizeAppearance,
-  normalizeHexColor,
-  type AppearanceSettings,
-} from "../lib/appearance";
 import { scheduleLocatedClear } from "../lib/feed-layout";
 import { installDeleteUndo } from "./delete-undo";
 import { compressSiteAsset, formatBytes } from "./image-compress";
@@ -127,95 +121,6 @@ if (settingsForm) {
         status.className = "tm-settings-status is-error";
       }
     }
-  });
-}
-
-// ---- Appearance: primary colour with live preview ----
-// Picking a colour applies the same CSS variables the server injects
-// (shared appearanceVars derivation, current colour scheme) to this
-// page, so the preview card and primary-coloured controls update
-// instantly; 保存外观 persists via PUT /api/settings/appearance (the
-// existing admin-session + CSRF pattern). 恢复默认 resets the input,
-// previews, and saves in one click.
-const appearanceForm = $<HTMLFormElement>("appearance-form");
-if (appearanceForm) {
-  const status = $("appearance-status");
-  const colorInput = $<HTMLInputElement>("appearance-primary-color");
-  const textInput = $<HTMLInputElement>("appearance-primary-text");
-  const swatches = Array.from(
-    appearanceForm.querySelectorAll<HTMLButtonElement>("[data-primary-preset]"),
-  );
-
-  const readAppearance = (): AppearanceSettings =>
-    normalizeAppearance({ primary: textInput?.value });
-
-  const applyPreview = () => {
-    const appearance = readAppearance();
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const vars = appearanceVars(appearance)[dark ? "dark" : "light"];
-    const root = document.documentElement.style;
-    root.setProperty("--tm-primary", vars.primary);
-    root.setProperty("--tm-primary-hover", vars.primaryHover);
-    root.setProperty("--tm-primary-soft", vars.primarySoft);
-    root.setProperty("--tm-primary-text", vars.primaryText);
-    root.setProperty("--tm-secondary", vars.secondary);
-    root.setProperty("--tm-accent", vars.accent);
-    swatches.forEach((swatch) => {
-      const active = swatch.dataset.primaryPreset === appearance.primary;
-      swatch.classList.toggle("is-active", active);
-      swatch.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-  };
-
-  const setPrimary = (value: string) => {
-    if (textInput) textInput.value = value;
-    if (colorInput && normalizeHexColor(value)) colorInput.value = value;
-    applyPreview();
-  };
-
-  colorInput?.addEventListener("input", () => setPrimary(colorInput.value));
-  textInput?.addEventListener("input", () => {
-    if (normalizeHexColor(textInput.value)) setPrimary(textInput.value.trim());
-  });
-  swatches.forEach((swatch) =>
-    swatch.addEventListener("click", () => {
-      const value = swatch.dataset.primaryPreset;
-      if (value) setPrimary(value);
-    }),
-  );
-
-  const saveAppearance = async (doneText: string) => {
-    if (status) {
-      status.textContent = "保存中…";
-      status.className = "tm-settings-status is-pending";
-    }
-    try {
-      await api("/api/settings/appearance", {
-        method: "PUT",
-        body: JSON.stringify(readAppearance()),
-      });
-      if (status) {
-        status.textContent = doneText;
-        status.className = "tm-settings-status is-success";
-      }
-    } catch (err) {
-      if (status) {
-        status.textContent =
-          err instanceof Error ? err.message : "保存失败，请重试。";
-        status.className = "tm-settings-status is-error";
-      }
-    }
-  };
-
-  appearanceForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void saveAppearance("外观已保存，全站生效。");
-  });
-
-  $("appearance-reset")?.addEventListener("click", () => {
-    const d = appearanceForm.dataset;
-    setPrimary(d.defaultPrimary ?? "#2f27ce");
-    void saveAppearance("已恢复默认外观。");
   });
 }
 

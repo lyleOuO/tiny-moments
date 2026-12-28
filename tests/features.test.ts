@@ -17,7 +17,6 @@ const settings: SiteSettings = {
   site_timezone: "Asia/Shanghai",
   cover: null,
   avatar: null,
-  appearance: { primary: "#0f766e" },
 };
 
 function mediaRow(partial: Partial<MediaRow>): MediaRow {

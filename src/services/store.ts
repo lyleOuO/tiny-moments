@@ -9,24 +9,16 @@ import { renderMarkdown } from "../lib/markdown";
 import { escapeLikeKeyword } from "../lib/post-meta";
 import { canTransition, type MediaStatus } from "../lib/media-state";
 import {
-  normalizeAppearance,
-  type AppearanceSettings,
-} from "../lib/appearance";
-import { onThisDayMonthDays, zonedDateParts } from "../lib/enhancements";
-import {
   isOptimizable,
   MAX_REVISIONS_PER_POST,
   parseSnapshot,
   type PostSnapshot,
 } from "../lib/batch3";
 import {
-  archiveMonthsFromTimestamps,
   decodeCursor,
   decodePhotoCursor,
   encodeCursor,
   encodePhotoCursor,
-  zonedDayRange,
-  type ArchiveMonth,
 } from "../lib/util";
 import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings } from "../types";
 
@@ -60,7 +52,7 @@ function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar"): Site
 
 export async function getSettings(env: Env): Promise<SiteSettings> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'appearance_primary')",
+    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media')",
   ).all<{ key: string; value: string }>();
   const map = new Map(rows.results.map((r) => [r.key, r.value]));
   return {
@@ -69,13 +61,6 @@ export async function getSettings(env: Env): Promise<SiteSettings> {
     site_timezone: map.get("site_timezone") || "Asia/Shanghai",
     cover: parseSiteAsset(map.get("cover_media"), "cover"),
     avatar: parseSiteAsset(map.get("avatar_media"), "avatar"),
-    // Appearance = primary colour only (background image and its
-    // sliders removed 2026-12-29; legacy background_media /
-    // appearance_veil|panel|blur keys are ignored here and swept by
-    // runCleanup).
-    appearance: normalizeAppearance({
-      primary: map.get("appearance_primary"),
-    }),
   };
 }
 
@@ -90,14 +75,6 @@ export async function setSetting(env: Env, key: string, value: string | null): P
   )
     .bind(key, value, Date.now())
     .run();
-}
-
-/** Persist appearance (primary colour, already normalised). */
-export async function setAppearance(
-  env: Env,
-  appearance: AppearanceSettings,
-): Promise<void> {
-  await setSetting(env, "appearance_primary", appearance.primary);
 }
 
 // ------------------------------------------------------------------- posts
@@ -128,8 +105,6 @@ export async function attachMedia(env: Env, posts: PostRow[]): Promise<PostWithM
 export interface ListPostsOptions {
   /** Homepage/API normal feed: pinned posts live in their own section. */
   excludePinned?: boolean;
-  /** Half-open created_at range for a year/month archive view. */
-  range?: { start: number; end: number } | null;
 }
 
 /**
@@ -139,10 +114,8 @@ export interface ListPostsOptions {
  *
  * Pinned posts (2026-12-29) are excluded from the normal feed when
  * excludePinned is set (they render in the separate pinned section, so
- * they never repeat); archive views pass a month range without
- * excludePinned, so a pinned post still appears in its own month in
- * chronological position, marked as pinned. The cursor stays a plain
- * (created_at, id) tuple over whichever filtered set is being paged.
+ * they never repeat). The cursor stays a plain (created_at, id) tuple
+ * over whichever filtered set is being paged.
  */
 export async function listPosts(
   env: Env,
@@ -156,10 +129,6 @@ export async function listPosts(
   const binds: unknown[] = [];
   if (!includePrivate) clauses.push("visibility = 'public'");
   if (options.excludePinned) clauses.push("pinned_at IS NULL");
-  if (options.range) {
-    clauses.push("created_at >= ? AND created_at < ?");
-    binds.push(options.range.start, options.range.end);
-  }
   if (cursor) {
     clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
     binds.push(cursor.c, cursor.c, cursor.i);
@@ -231,27 +200,6 @@ export async function searchPosts(
     nextCursor:
       hasMore && last ? encodeCursor({ c: last.created_at, i: last.id }) : null,
   };
-}
-
-/**
- * Year/month archive entries with counts, bucketed in the site timezone.
- * Visitors count public posts only; the admin counts private ones too.
- * Personal-site scale: timestamps are grouped in memory (no SQL tz math).
- */
-export async function listArchiveMonths(
-  env: Env,
-  includePrivate = false,
-  timeZone = "Asia/Shanghai",
-): Promise<ArchiveMonth[]> {
-  const rows = await env.DB.prepare(
-    `SELECT created_at FROM posts WHERE deleted_at IS NULL${
-      includePrivate ? "" : " AND visibility = 'public'"
-    }`,
-  ).all<{ created_at: number }>();
-  return archiveMonthsFromTimestamps(
-    rows.results.map((row) => row.created_at),
-    timeZone,
-  );
 }
 
 export interface PhotoWallItem {
@@ -376,54 +324,6 @@ export async function listAllPostsForExport(env: Env): Promise<PostWithMedia[]> 
     byPost.set(row.post_id, list);
   }
   return postRows.results.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
-}
-
-/**
- * On this day (21.7): posts from prior years on today's month/day in
- * the site timezone (backdated created_at counts). Each prior year is
- * one indexed created_at range, never a full scan; visitors get
- * public only, private same-day posts are admin-only and never leak
- * through presence or counts. Feb 29口径 lives in enhancements.ts.
- */
-export async function listOnThisDay(
-  env: Env,
-  includePrivate = false,
-  timeZone = "Asia/Shanghai",
-  now = Date.now(),
-  limit = 5,
-): Promise<PostWithMedia[]> {
-  let today;
-  try {
-    today = zonedDateParts(now, timeZone);
-  } catch {
-    today = zonedDateParts(now, "Asia/Shanghai");
-    timeZone = "Asia/Shanghai";
-  }
-  const earliest = await env.DB.prepare(
-    `SELECT MIN(created_at) AS min_at FROM posts WHERE deleted_at IS NULL${
-      includePrivate ? "" : " AND visibility = 'public'"
-    }`,
-  ).first<{ min_at: number | null }>();
-  if (!earliest?.min_at) return [];
-  const firstYear = zonedDateParts(earliest.min_at, timeZone).year;
-  const ranges: { start: number; end: number }[] = [];
-  for (let year = today.year - 1; year >= Math.max(firstYear, 2000); year--) {
-    for (const pair of onThisDayMonthDays(today, year)) {
-      const range = zonedDayRange(year, pair.month, pair.day, timeZone);
-      if (range) ranges.push(range);
-    }
-  }
-  if (ranges.length === 0) return [];
-  const clauses = ranges.map(() => "(created_at >= ? AND created_at < ?)").join(" OR ");
-  const rows = await env.DB.prepare(
-    `SELECT * FROM posts
-     WHERE deleted_at IS NULL${includePrivate ? "" : " AND visibility = 'public'"}
-       AND (${clauses})
-     ORDER BY created_at DESC, id DESC LIMIT ?`,
-  )
-    .bind(...ranges.flatMap((r) => [r.start, r.end]), limit)
-    .all<PostRow>();
-  return attachMedia(env, rows.results);
 }
 
 /**
@@ -762,6 +662,7 @@ async function patrolOrphans(env: Env, now: number): Promise<number> {
 /**
  * One-time sweep of the removed background-image feature (2026-12-29):
  * delete the legacy background_media / appearance_veil|panel|blur
+ * and appearance_primary (appearance settings removed 2026-12-29)
  * setting keys and, when the stored background object is under
  * site/background/ and nothing else references it (cover/avatar keys
  * and live media are checked via deleteR2OrQueue's reference check),
@@ -771,7 +672,7 @@ async function patrolOrphans(env: Env, now: number): Promise<number> {
  */
 async function sweepLegacyBackground(env: Env): Promise<number> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur')",
+    "SELECT key, value FROM site_settings WHERE key IN ('background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur', 'appearance_primary')",
   ).all<{ key: string; value: string }>();
   if (rows.results.length === 0) return 0;
   let backgroundKey: string | null = null;

@@ -1,6 +1,4 @@
-import type { AppearanceSettings } from "./lib/appearance";
 
-export type { AppearanceSettings };
 
 export interface Env {
   DB: D1Database;
@@ -120,8 +118,6 @@ export interface SiteSettings {
   site_timezone: string;
   cover: (SiteAsset & { url: string }) | null;
   avatar: (SiteAsset & { url: string }) | null;
-  /** Primary colour only (background image removed 2026-12-29). */
-  appearance: AppearanceSettings;
 }
 
 export const MAX_IMAGES_PER_POST = 12;

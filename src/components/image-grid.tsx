@@ -10,7 +10,7 @@ import { mediaUrls, type PostWithMedia } from "../services/store";
 import type { MediaRow } from "../types";
 
 /**
- * Image grid per PRD v1.4 sections 4.4 / 4.5 / 10.6: feed/archive
+ * Image grid per PRD v1.4 sections 4.4 / 4.5 / 10.6: feed
  * cards show at most 3 images (1 large at natural ratio, 2 side by
  * side, 3 in a row, 1:1 cells); beyond 3 the third cell carries a
  * "+N" overlay (N = total - 3) and the remaining images exist only

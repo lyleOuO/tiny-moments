@@ -54,7 +54,6 @@ app.notFound(async (c) => {
     site_timezone: "Asia/Shanghai",
     cover: null,
     avatar: null,
-    appearance: { primary: "#2f27ce" },
   }));
   return c.html(NotFoundPage({ settings }), 404);
 });
