@@ -389,6 +389,8 @@ interface ApiPost {
   content?: string;
   content_html: string;
   visibility?: string;
+  pinned?: boolean;
+  pinned_at?: number | null;
   created_at: number;
   media: ApiMedia[];
 }
@@ -454,6 +456,9 @@ function mediaHtml(post: ApiPost): string {
   return `<div class="${gridClass}" data-lightbox-group>${cells}</div>`;
 }
 
+const PIN_ICON =
+  '<svg class="tm-pinned-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 7 3 3H7l3-3-1-7Z" /><path d="M12 14v7" /></svg>';
+
 const LOCK_ICON =
   '<svg class="tm-private-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>';
 
@@ -465,15 +470,21 @@ function cardHtml(post: ApiPost): string {
   const body = hasBody
     ? `<div class="tm-post-body-wrap" data-collapsible><div class="tm-markdown tm-post-body${maybeLong ? " is-collapsed" : ""}" data-post-body>${post.content_html}</div><button type="button" class="tm-post-more" data-expand-toggle aria-expanded="false" hidden>全文</button></div>`
     : "";
+  const pinBadge =
+    post.pinned || post.pinned_at
+      ? `<span class="tm-pinned-badge">${PIN_ICON}置顶</span>`
+      : "";
   const badge =
     post.visibility === "private"
       ? `<span class="tm-private-badge">${LOCK_ICON}仅自己可见</span>`
       : "";
-  const meta = `<div class="tm-post-meta">${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
+  const meta = `<div class="tm-post-meta">${pinBadge}${badge}<time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
   return `<article class="tm-post" id="post-${id}" data-post-id="${id}">${meta}${body}${mediaHtml(post)}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {
+  // Never duplicate a card already on the page (pinned section / retry).
+  if (document.getElementById(`post-${post.id}`)) return;
   const dayKey = shanghaiDayKey(post.created_at);
   const groups = timeline.querySelectorAll<HTMLElement>(
     ":scope > section.tm-day-group",
@@ -509,25 +520,50 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
   initCollapsibles(node);
 }
 
+/**
+ * Auto-load + manual fallback (2026-12-29): an IntersectionObserver on
+ * the sentinel below the timeline fetches the next cursor page as the
+ * reader nears the bottom (600px root margin); the 加载更多 link stays
+ * as the manual/retry control (and as a real link it still paginates
+ * with JS disabled). One in-flight request at a time; a failure stops
+ * auto-load until the reader taps retry, so a dead network cannot spin.
+ * Archive views carry data-month so paging stays inside that month.
+ * Appended cards reuse appendPost, so day grouping, 全文 collapse,
+ * broken-image notes and the delegated lightbox all keep working.
+ */
 function installLoadMore(): void {
   const loadMore = document.getElementById(
     "load-more",
-  ) as HTMLButtonElement | null;
+  ) as HTMLAnchorElement | null;
   const timeline = document.getElementById("timeline");
   if (!loadMore || !timeline) return;
   const status = document.getElementById("load-more-status");
+  const sentinel = document.getElementById("load-more-sentinel");
+  const month = loadMore.getAttribute("data-month");
   let loading = false;
+  let failed = false;
+  let observer: IntersectionObserver | null = null;
 
-  loadMore.addEventListener("click", async () => {
-    if (loading) return;
+  const nearBottom = (): boolean => {
+    const target = sentinel ?? loadMore;
+    if (!target.isConnected) return false;
+    return target.getBoundingClientRect().top <= window.innerHeight + 600;
+  };
+
+  async function loadNext(): Promise<void> {
+    if (loading || !loadMore!.isConnected) return;
+    const cursor = loadMore!.getAttribute("data-cursor") ?? "";
+    if (!cursor) return;
     loading = true;
-    loadMore.disabled = true;
-    loadMore.setAttribute("aria-busy", "true");
+    failed = false;
+    loadMore!.setAttribute("aria-busy", "true");
+    loadMore!.setAttribute("aria-disabled", "true");
+    loadMore!.textContent = "加载中…";
     if (status) status.textContent = "加载中…";
     try {
-      const cursor = loadMore.getAttribute("data-cursor") ?? "";
+      const monthQuery = month ? `&month=${encodeURIComponent(month)}` : "";
       const res = await fetch(
-        `/api/posts?limit=10&cursor=${encodeURIComponent(cursor)}`,
+        `/api/posts?limit=10&cursor=${encodeURIComponent(cursor)}${monthQuery}`,
       );
       const body = (await res.json()) as {
         ok: boolean;
@@ -540,23 +576,68 @@ function installLoadMore(): void {
       if (!body.ok || !data.posts) {
         throw new Error(body.error?.message ?? "加载失败");
       }
-      for (const post of data.posts) appendPost(timeline, post);
+      for (const post of data.posts) appendPost(timeline!, post);
       document.dispatchEvent(new CustomEvent("tm:posts-appended"));
       if (data.next_cursor) {
-        loadMore.setAttribute("data-cursor", data.next_cursor);
-        loadMore.disabled = false;
+        loadMore!.setAttribute("data-cursor", data.next_cursor);
+        loadMore!.href = `/?${month ? `month=${month}&` : ""}cursor=${encodeURIComponent(data.next_cursor)}`;
+        loadMore!.textContent = "加载更多";
         if (status) status.textContent = "";
       } else {
-        loadMore.remove();
+        observer?.disconnect();
+        loadMore!.remove();
+        sentinel?.remove();
         if (status) status.textContent = "已经到底啦。";
       }
     } catch {
+      failed = true;
       if (status) status.textContent = "加载失败，请重试。";
-      loadMore.disabled = false;
+      loadMore!.textContent = "重试加载";
     } finally {
       loading = false;
-      loadMore.removeAttribute("aria-busy");
+      loadMore!.removeAttribute("aria-busy");
+      loadMore!.removeAttribute("aria-disabled");
     }
+    // Short pages can leave the sentinel still in range; keep filling
+    // until it moves out of range (observer alone would not re-fire).
+    if (!failed && loadMore!.isConnected && nearBottom()) void loadNext();
+  }
+
+  loadMore.addEventListener("click", (event) => {
+    event.preventDefault();
+    void loadNext();
+  });
+
+  if (typeof IntersectionObserver !== "undefined" && sentinel) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !failed) {
+          void loadNext();
+        }
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(sentinel);
+  }
+}
+
+/** Back-to-top (2026-12-29): appears after one screen of scrolling. */
+function installBackToTop(): void {
+  const button = document.getElementById(
+    "back-to-top",
+  ) as HTMLButtonElement | null;
+  if (!button) return;
+  const update = () => {
+    button.hidden = window.scrollY <= window.innerHeight;
+  };
+  window.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  update();
+  button.addEventListener("click", () => {
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   });
 }
 
@@ -598,5 +679,6 @@ if (typeof document !== "undefined") {
   });
   document.fonts?.ready.then(refreshCollapsedHeights).catch(() => {});
   installLoadMore();
+  installBackToTop();
   initCollapsibles(document);
 }

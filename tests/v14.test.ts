@@ -57,6 +57,7 @@ function postRow(partial: Partial<PostWithMedia>): PostWithMedia {
     updated_at: Date.UTC(2026, 11, 28, 4, 30),
     deleted_at: null,
     visibility: "public",
+    pinned_at: null,
     publish_idempotency_key: null,
     publish_request_hash: null,
     media: [],

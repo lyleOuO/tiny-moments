@@ -109,6 +109,7 @@ export function EditorView({
   const [baseUpdatedAt, setBaseUpdatedAt] = useState<string | null>(post?.updatedAt ?? null)
   const [content, setContent] = useState(post?.content ?? "")
   const [isPrivate, setIsPrivate] = useState(post?.visibility === "private")
+  const [isPinned, setIsPinned] = useState(post?.pinned === true)
   const [dateMs, setDateMs] = useState(() => {
     const parsed = post ? Date.parse(post.createdAt) : NaN
     return Number.isFinite(parsed) ? parsed : Date.now()
@@ -159,6 +160,7 @@ export function EditorView({
           setBaseUpdatedAt(draft.baseUpdatedAt)
           setContent(draft.content)
           setIsPrivate(draft.isPrivate)
+          setIsPinned(draft.isPinned === true)
           setDateMs(draft.dateMs)
           setDateTouched(draft.dateTouched)
           setQueue(itemsFromDraft(draft))
@@ -188,6 +190,7 @@ export function EditorView({
         baseUpdatedAt,
         content,
         isPrivate,
+        isPinned,
         dateMs,
         dateTouched,
         images: queueRef.current
@@ -199,7 +202,7 @@ export function EditorView({
       })
     }, 800)
     return () => clearTimeout(timer)
-  }, [draftChecked, targetId, baseUpdatedAt, content, isPrivate, dateMs, dateTouched, queue])
+  }, [draftChecked, targetId, baseUpdatedAt, content, isPrivate, isPinned, dateMs, dateTouched, queue])
 
   function markDirty() {
     dirtyRef.current = true
@@ -370,13 +373,13 @@ export function EditorView({
     try {
       let saved: Post
       if (isNew) {
-        const fingerprint = JSON.stringify({ content, mediaIds, visibility, dateIso: dateIso ?? null })
+        const fingerprint = JSON.stringify({ content, mediaIds, visibility, pinned: isPinned, dateIso: dateIso ?? null })
         if (!publishKeyRef.current || publishKeyRef.current.fingerprint !== fingerprint) {
           publishKeyRef.current = { key: newUuid(), fingerprint }
           markDirty()
         }
         saved = await client.createPost(
-          { content, mediaIds, visibility, dateIso },
+          { content, mediaIds, visibility, pinned: isPinned, dateIso },
           publishKeyRef.current.key,
         )
       } else {
@@ -384,6 +387,7 @@ export function EditorView({
           content,
           mediaIds,
           visibility,
+          pinned: isPinned,
           dateIso,
           baseUpdatedAt,
         })
@@ -407,6 +411,7 @@ export function EditorView({
             const fresh = await client.getPost(targetId)
             setContent(fresh.content)
             setIsPrivate(fresh.visibility === "private")
+            setIsPinned(fresh.pinned === true)
             const parsed = Date.parse(fresh.createdAt)
             if (Number.isFinite(parsed)) setDateMs(parsed)
             setDateTouched(false)
@@ -544,13 +549,21 @@ export function EditorView({
         />
       </Section>
 
-      <Section header={<Text>可见性与日期</Text>}>
+      <Section header={<Text>可见性、置顶与日期</Text>}>
         <Toggle
           title="仅自己可见"
           value={isPrivate}
           onChanged={(value: boolean) => {
             markDirty()
             setIsPrivate(value)
+          }}
+        />
+        <Toggle
+          title="置顶"
+          value={isPinned}
+          onChanged={(value: boolean) => {
+            markDirty()
+            setIsPinned(value)
           }}
         />
         <DatePicker

@@ -93,6 +93,39 @@ dialog?.addEventListener("close", () => {
   lastDeleteTrigger?.focus({ preventScroll: true });
 });
 
+// ---- Pin / unpin (2026-12-29) ----
+// Toggles in place; the homepage pinned section picks it up on next load.
+document
+  .querySelectorAll<HTMLButtonElement>("[data-pin-post]")
+  .forEach((button) => {
+    button.addEventListener("click", async () => {
+      const id = button.getAttribute("data-pin-post");
+      if (!id || button.disabled) return;
+      const nextPinned = button.getAttribute("data-pinned") !== "1";
+      button.disabled = true;
+      try {
+        await api(`/api/posts/${encodeURIComponent(id)}/pin`, {
+          method: "POST",
+          body: JSON.stringify({ pinned: nextPinned }),
+        });
+        button.setAttribute("data-pinned", nextPinned ? "1" : "0");
+        button.setAttribute("aria-pressed", nextPinned ? "true" : "false");
+        button.textContent = nextPinned ? "取消置顶" : "置顶";
+        const row = button.closest("li");
+        const meta = row?.querySelector("span");
+        if (meta) {
+          meta.textContent = nextPinned
+            ? `${meta.textContent ?? ""} · 置顶`
+            : (meta.textContent ?? "").replace(/ · 置顶$/, "");
+        }
+      } catch (err) {
+        window.alert(err instanceof Error ? err.message : "置顶操作失败，请重试。");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
+
 // ---- Logout ----
 const logout = $<HTMLButtonElement>("logout");
 logout?.addEventListener("click", async () => {

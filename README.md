@@ -80,11 +80,11 @@ npm run typecheck
 
 ## 功能与安全要点
 
-- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）**右下**叠头像（无头像首字占位）/站点名/简介（名称简介右对齐、头像最右，长名称简介省略号截断），信息区展示动态数/图片数/最近更新；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；长文超过 6 行折叠、末尾「全文」当前页展开/「收起」（无详情按钮，详情页 `/post/:id` 保留直达且不折叠，404；页面只保留 title 与 meta description，**无任何分享功能**——无分享按钮/长图/卡片 meta）；每篇动态**时间在卡片右上角小字**（与正文右边缘齐平、不单独占一行，私密锁标记挨着时间）；页脚两行「站点名 · 记录日常的小瞬间」+「由 [Cloudflare](https://www.cloudflare.com) 与 [Muse](https://muse.ai) 驱动 · 登录」（登录后为「管理后台」）；发布成功回首页定位到新动态（补发跨分页亦可），编辑保存回后台列表定位；动态无标题，正文即内容（存量标题前台不展示，导出仍保留）；深色模式跟随系统（令牌翻转 + 双 `theme-color`，无手动开关、无 PWA）；图片**最多显示 3 张**（1 张单图原比例、2 张并排、3 张一排，超过 3 张第三张叠「+N」遮罩、未显示图片不发起网格请求，详情页同口径）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），可浏览全部最多 12 张，支持滑动/缩放/键盘/序号/焦点返回。
+- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）**右下**叠头像（无头像首字占位）/站点名/简介（名称简介右对齐、头像最右，长名称简介省略号截断），信息区展示动态数/图片数/最近更新，下方年月归档入口（站点时区统计篇数，访客只算公开、管理员含私密，`?month=YYYY-MM` 看该月、可返回全部）；置顶动态（可多篇）在信息区下方单独「置顶」区按置顶时间倒序展示带标记，普通信息流不重复（归档内按时间混排带标记），私密置顶仅管理员可见；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，跨页衔接不重复标题）、游标分页+滑近底部自动加载（失败可手动重试，「加载更多」链接无 JS 可分页）、滚动超一屏回到顶部按钮、图片懒加载与 aspect-ratio 预留防 CLS、空状态；长文超过 6 行折叠、末尾「全文」当前页展开/「收起」（无详情按钮，详情页 `/post/:id` 保留直达且不折叠，404；页面只保留 title 与 meta description，**无任何分享功能**——无分享按钮/长图/卡片 meta）；每篇动态**时间在卡片右上角小字**（与正文右边缘齐平、不单独占一行，私密锁标记挨着时间）；页脚两行「站点名 · 记录日常的小瞬间」+「由 [Cloudflare](https://www.cloudflare.com) 与 [Muse](https://muse.ai) 驱动 · 登录」（登录后为「管理后台」）；发布成功回首页定位到新动态（补发跨分页亦可），编辑保存回后台列表定位；动态无标题，正文即内容（存量标题前台不展示，导出仍保留）；深色模式跟随系统（令牌翻转 + 双 `theme-color`，无手动开关、无 PWA）；图片**最多显示 3 张**（1 张单图原比例、2 张并排、3 张一排，超过 3 张第三张叠「+N」遮罩、未显示图片不发起网格请求，详情页同口径）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），可浏览全部最多 12 张，支持滑动/缩放/键盘/序号/焦点返回。
 - **仅自己可见：** 写作台开关（本地暂存同步保存）；私密动态对访客在信息流/加载更多/详情直达/公开 API/图片直链全部不可见（404 不泄露存在性，图片代理校验会话或 read Token 且私有缓存），管理员登录后可见并带锁标记；信息区统计只算公开动态，导出含私密并标注 `visibility`。
 - **单管理员：** `/login` 密码登录（只读 Secret）、HttpOnly + Secure + SameSite=Lax Cookie、D1 只存令牌哈希、退出失效、未登录访问后台跳转登录页、写入 API 返回 401、登录失败限流（同一 IP 15 分钟内失败 5 次锁定）、写入请求 CSRF/来源校验。
-- **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存正文/动态日期/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）；可选「仅自己可见」开关与「动态日期」补发旧照片（留空为现在、编辑预填当前日期、不能晚于现在，动态按该日期进入时间线）。
-- **图片管线（PRD V1.3 第 10 章）：** 逐张浏览器压缩，网页上传**只存 WebP**（API 上传为 JPEG 双版本，见下；取消 JPEG 回退，绝不回退原图；原生 Canvas 支持 WebP 编码时直接编码，iOS Safari 等不支持的浏览器在选图时懒加载 @jsquash/webp WASM 编码器——构建期打包、Workers Assets 同源分发、不用 CDN——完成同样的 WebP 编码，质量降档逻辑不变）：display 最长边 ≤1920px、起始质量 0.82、目标 ≤1.5MB、降档下限 0.60、硬上限 2MB；thumb 最长边 640px、起始 0.75、目标 ≤150KB、下限 0.55、硬上限 300KB。原始单张 ≤10MB、≤50MP、单边 ≤12000px；单次原始总 ≤60MB/总像素 ≤300MP/压缩后总 ≤20MB。小图不放大，保留方向与透明，清除 EXIF/GPS；HEIC/AVIF 按浏览器解码探测，GIF/动画取首帧并提示，损坏文件拦截。R2 只存 `moments/YYYY/MM/{image_id}/thumb.webp|display.webp`，**不保存原图**；首页用 thumb，详情/灯箱用 display。封面（≤300KB）、头像（方形 ≤30KB）与全站背景图（长边 ≤1920px、≤500KB，固定铺底+模糊压暗、未设置纯色）走同一管线，后台站点区可上传/替换/移除，存 `site/cover|avatar|background/` 独立路径，替换先写新引用再清理旧对象。
+- **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存正文/动态日期/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）；可选「仅自己可见」「置顶」开关（本地暂存同步，后台列表也可直接置顶/取消）与「动态日期」补发旧照片（留空为现在、编辑预填当前日期、不能晚于现在，动态按该日期进入时间线）。
+- **图片管线（PRD V1.3 第 10 章）：** 逐张浏览器压缩，网页上传**只存 WebP**（API 上传为 JPEG 双版本，见下；取消 JPEG 回退，绝不回退原图；原生 Canvas 支持 WebP 编码时直接编码，iOS Safari 等不支持的浏览器在选图时懒加载 @jsquash/webp WASM 编码器——构建期打包、Workers Assets 同源分发、不用 CDN——完成同样的 WebP 编码，质量降档逻辑不变）：display 最长边 ≤1920px、起始质量 0.82、目标 ≤1.5MB、降档下限 0.60、硬上限 2MB；thumb 最长边 640px、起始 0.75、目标 ≤150KB、下限 0.55、硬上限 300KB。原始单张 ≤10MB、≤50MP、单边 ≤12000px；单次原始总 ≤60MB/总像素 ≤300MP/压缩后总 ≤20MB。小图不放大，保留方向与透明，清除 EXIF/GPS；HEIC/AVIF 按浏览器解码探测，GIF/动画取首帧并提示，损坏文件拦截。R2 只存 `moments/YYYY/MM/{image_id}/thumb.webp|display.webp`，**不保存原图**；首页用 thumb，详情/灯箱用 display。封面（≤300KB）、头像（方形 ≤30KB）与全站背景图（长边 ≤1920px、≤500KB，固定铺底、轻遮罩 18%/深色 42%+2px 模糊、内容列半透明底板 72%/深色 76% 保可读、未设置纯色）走同一管线，后台站点区可上传/替换/移除，存 `site/cover|avatar|background/` 独立路径，替换先写新引用再清理旧对象。
 - **幂等与媒体状态机：** 上传与发布分离——逐张上传带客户端 UUID 幂等键（+指纹校验，服务端唯一约束，重复提交返回同一 media，同键异内容 409），发布只提交有序 `media_id` 列表 + `Idempotency-Key`（重复返回同一动态）。媒体状态落库 `pending → ready → deleting → deleted/failed` 并校验转移；删除动态先软隐藏（`deleted_at`，前台立即不可见）再异步清 R2，编辑移除/失败清理/孤儿巡检（Cron，含 `site/` 命名空间，24 小时宽限）统一走引用检查防误删，`failed` 自动重试。未引用暂存保留 7 天（覆盖本地暂存恢复窗口）后清理。
 - **后台分导航四区：** 动态 `/admin`（列表/编辑/删除/写动态）、写作台 `/admin/new`（编辑 `/admin/posts/:id/edit`）、站点 `/admin/settings`（站点名/简介/封面/头像/背景图）、数据 `/admin/data`（存储统计/数据导出）；手机底部固定四区图标导航（安全区适配、内容底部留白、写作台发布区不重叠）、桌面左侧图标导航，当前区高亮，顶部只留当前区名称 + 查看公开页/退出登录小图标（后台无大标题简介），未登录访问任一区跳登录页。
 - **数据导出：** 后台数据区可下载 JSON / Markdown 备份（`GET /admin/export.json`、`/admin/export.md`，仅管理员）：含站点设置与全部未删除动态（正文、时间、图片 thumb/display 绝对 URL 与 R2 key），不含密码等任何 Secret；图片本体不打包，为线上链接，完整备份仍需按下方「备份与恢复」备份 D1+R2。
@@ -96,7 +96,7 @@ npm run typecheck
 
 ### 数据表
 
-PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外加支撑表：`login_attempts`（登录限流）、`pending_uploads`（上传暂存与孤立文件补偿）、`cleanup_tasks`（R2 删除失败重试）、`api_tokens`（API Token 哈希与权限）、`api_auth_attempts`（API 认证失败限流）。迁移文件：`0001_init.sql`、`0002_media_dual_version.sql`（双版本可空列）、`0003_media_status_idempotency.sql`（软删除/状态机/幂等）、`0004_post_visibility.sql`（V1.5：`posts.visibility` 默认 `public`，存量动态保持公开）、`0005_api_tokens.sql`（V1.5：只加 Token 两表）；**全部只加列/加表/加索引，不改存量行与存量 R2 对象**。封面/头像/背景图引用存 `site_settings` 的 `cover_media`/`avatar_media`/`background_media` JSON。
+PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外加支撑表：`login_attempts`（登录限流）、`pending_uploads`（上传暂存与孤立文件补偿）、`cleanup_tasks`（R2 删除失败重试）、`api_tokens`（API Token 哈希与权限）、`api_auth_attempts`（API 认证失败限流）。迁移文件：`0001_init.sql`、`0002_media_dual_version.sql`（双版本可空列）、`0003_media_status_idempotency.sql`（软删除/状态机/幂等）、`0004_post_visibility.sql`（V1.5：`posts.visibility` 默认 `public`，存量动态保持公开）、`0005_api_tokens.sql`（V1.5：只加 Token 两表）、`0006_post_pinned.sql`（2026-12-29：`posts.pinned_at` 可空，存量不置顶）；**全部只加列/加表/加索引，不改存量行与存量 R2 对象**。封面/头像/背景图引用存 `site_settings` 的 `cover_media`/`avatar_media`/`background_media` JSON。
 
 ### API（PRD 第 11 节）
 
@@ -107,11 +107,12 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/auth/login` | POST | 公开（限流） | 管理员登录 |
 | `/api/auth/logout` | POST | 管理员 | 退出登录 |
 | `/api/auth/me` | GET | 管理员 | 检查会话 |
-| `/api/posts` | GET | 公开 | 动态列表（`?cursor=&limit=` 游标分页） |
+| `/api/posts` | GET | 公开 | 动态列表（`?cursor=&limit=` 游标分页，普通流排除置顶、第一页另带 `pinned_posts`；`?month=YYYY-MM` 归档范围） |
 | `/api/posts` | POST | 管理员 | 创建并立即发布（`media_ids` 有序列表 + 可选 `post_date` 补发日期 + `Idempotency-Key`，重复返回同一动态；无标题，`title` 仅 API 兼容） |
 | `/api/posts/:id` | GET | 公开 | 动态详情 |
 | `/api/posts/:id` | PUT | 管理员 | 编辑（`media_ids` 混合已有/新上传并按数组顺序排序；移除的图片转 `deleting` 异步清理） |
 | `/api/posts/:id` | DELETE | 管理员 | 删除动态（先软隐藏立即不可见，图片异步清理；重复删除幂等） |
+| `/api/posts/:id/pin` | POST | 管理员 | 置顶/取消置顶（`{pinned: true/false}`） |
 | `/api/upload` | POST | 管理员 | 逐张上传 WebP 双版本（multipart `display`+`thumb`+元数据+`idempotency_key`/`fingerprint`），返回 `ready` media id；重复键返回同一 media |
 | `/api/admin/storage-stats` | GET | 管理员 | 存储统计（含封面/头像、暂存/删除中/失败计数） |
 | `/api/media/:id` | DELETE | 管理员 | 删除单张图片 |
@@ -125,16 +126,16 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/admin/tokens/:id/rotate` | POST | 管理员 | 轮换 Token（新明文只返回一次，旧的立即失效） |
 | `/api/v1/health` | GET | 公开 | 健康检查 |
 | `/api/v1/site` | GET | Token `read` | 站点信息与公开统计 |
-| `/api/v1/posts` | GET | Token `read` | 动态列表（含私密，游标分页） |
+| `/api/v1/posts` | GET | Token `read` | 动态列表（含私密，游标分页；`posts` 排除置顶、第一页 `pinned_posts` 单独返回，字段含 `pinned`/`pinned_at`） |
 | `/api/v1/posts/:id` | GET | Token `read` | 动态详情（含私密） |
-| `/api/v1/posts` | POST | Token `write` | 发布（`content`/`media_ids`/`visibility`/`created_at` 补发，幂等键必填） |
+| `/api/v1/posts` | POST | Token `write` | 发布（`content`/`media_ids`/`visibility`/`pinned`/`created_at` 补发，幂等键必填） |
 | `/api/v1/posts/:id` | PUT | Token `write` | 修改动态 |
 | `/api/v1/posts/:id` | DELETE | Token `delete` | 删除动态（软隐藏异步清理） |
 | `/api/v1/media` | POST | Token `write` | 逐张上传 JPEG 双版本（multipart，幂等键必填，拒绝 EXIF） |
 
 ## Scripting 手机客户端
 
-`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、补发日期、本地草稿）、删除确认。Token 只存手机 Keychain。
+`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、置顶区与置顶标记、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、置顶开关、补发日期、本地草稿，客户端 v1.0.2）、删除确认。Token 只存手机 Keychain。
 
 使用步骤：
 

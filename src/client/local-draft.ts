@@ -15,6 +15,8 @@ export interface DraftData {
   content: string;
   /** 仅自己可见开关 (PRD v1.5 4.7); legacy drafts default to false. */
   visibilityPrivate?: boolean;
+  /** 置顶开关 (2026-12-29); legacy drafts default to false. */
+  pinned?: boolean;
   /** datetime-local value for the backdated 动态日期, or null. */
   postDate: string | null;
   /** Ordered ids of already-uploaded (ready) media. */
@@ -101,6 +103,7 @@ export function loadDraft(
     return {
       content: typeof parsed.content === "string" ? parsed.content : "",
       visibilityPrivate: parsed.visibilityPrivate === true,
+      pinned: parsed.pinned === true,
       postDate:
         typeof parsed.postDate === "string" && parsed.postDate
           ? parsed.postDate
@@ -132,6 +135,7 @@ export function saveDraft(
   const payload: DraftData = {
     content: data.content ?? "",
     visibilityPrivate: data.visibilityPrivate === true,
+    pinned: data.pinned === true,
     postDate: data.postDate ?? null,
     mediaIds: [...(data.mediaIds ?? [])],
     savedAt: typeof data.savedAt === "number" ? data.savedAt : now,
@@ -162,6 +166,9 @@ export function clearDraft(
 export function draftHasContent(draft: DraftData | null): boolean {
   return Boolean(
     draft &&
-      (draft.content.trim() || draft.mediaIds.length > 0 || draft.visibilityPrivate),
+      (draft.content.trim() ||
+        draft.mediaIds.length > 0 ||
+        draft.visibilityPrivate ||
+        draft.pinned),
   );
 }

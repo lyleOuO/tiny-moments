@@ -59,6 +59,7 @@ export function HomeView({
 }) {
   const [site, setSite] = useState<SiteInfo | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
+  const [pinnedPosts, setPinnedPosts] = useState<Post[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -80,6 +81,7 @@ export function HomeView({
       ])
       setSite(siteInfo)
       setPosts(page.posts)
+      setPinnedPosts(page.pinnedPosts)
       setNextCursor(page.nextCursor)
       setError(null)
       setUnauthorized(false)
@@ -130,6 +132,16 @@ export function HomeView({
   }, [client])
 
   function handleSaved(saved: Post, isNew: boolean) {
+    // 置顶区与普通流互斥（与网页口径一致）：保存后按 pinned 归位。
+    setPinnedPosts((prev) => {
+      const without = prev.filter((p) => p.id !== saved.id)
+      return saved.pinned ? [saved, ...without] : without
+    })
+    if (saved.pinned) {
+      setPosts((prev) => prev.filter((p) => p.id !== saved.id))
+      setError(null)
+      return
+    }
     setPosts((prev) => {
       const without = prev.filter((p) => p.id !== saved.id)
       if (isNew) {
@@ -147,6 +159,7 @@ export function HomeView({
 
   function handleDeleted(postId: string) {
     setPosts((prev) => prev.filter((p) => p.id !== postId))
+    setPinnedPosts((prev) => prev.filter((p) => p.id !== postId))
   }
 
   async function deletePost(post: Post) {
@@ -194,6 +207,41 @@ export function HomeView({
         .join(" · ")
     : ""
 
+  const renderPost = (post: Post) => (
+    <NavigationLink
+      key={post.id}
+      destination={editorDestination(post)}
+      trailingSwipeActions={{
+        allowsFullSwipe: false,
+        actions: [
+          <Button
+            key="delete"
+            role="destructive"
+            action={() => void deletePost(post)}
+          >
+            <Label title="删除" systemImage="trash" />
+          </Button>,
+        ],
+      }}
+    >
+      <HStack spacing={10}>
+        <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={56} />
+        <VStack alignment="leading" spacing={3}>
+          <Text>{firstLine(post)}</Text>
+          <HStack spacing={6}>
+            <Text>{formatDate(post.createdAt)}</Text>
+            {post.images.length > 0 ? <Text>{`${post.images.length} 张图`}</Text> : null}
+            {post.pinned ? <Label title="置顶" systemImage="pin.fill" /> : null}
+            {post.visibility === "private" ? (
+              <Label title="仅自己可见" systemImage="lock.fill" />
+            ) : null}
+          </HStack>
+        </VStack>
+        <Spacer />
+      </HStack>
+    </NavigationLink>
+  )
+
   return (
     <List
       navigationTitle={site?.name ?? "Tiny Moments"}
@@ -232,9 +280,13 @@ export function HomeView({
         </Section>
       ) : null}
 
+      {pinnedPosts.length > 0 ? (
+        <Section header={<Text>置顶</Text>}>{pinnedPosts.map(renderPost)}</Section>
+      ) : null}
+
       <Section header={<Text>动态</Text>}>
         {loading && posts.length === 0 ? <Text>加载中…</Text> : null}
-        {!loading && !error && posts.length === 0 ? (
+        {!loading && !error && posts.length === 0 && pinnedPosts.length === 0 ? (
           <VStack alignment="leading" spacing={8}>
             <Text>还没有动态</Text>
             <NavigationLink destination={editorDestination(null)}>
@@ -242,39 +294,7 @@ export function HomeView({
             </NavigationLink>
           </VStack>
         ) : null}
-        {posts.map((post) => (
-          <NavigationLink
-            key={post.id}
-            destination={editorDestination(post)}
-            trailingSwipeActions={{
-              allowsFullSwipe: false,
-              actions: [
-                <Button
-                  key="delete"
-                  role="destructive"
-                  action={() => void deletePost(post)}
-                >
-                  <Label title="删除" systemImage="trash" />
-                </Button>,
-              ],
-            }}
-          >
-            <HStack spacing={10}>
-              <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={56} />
-              <VStack alignment="leading" spacing={3}>
-                <Text>{firstLine(post)}</Text>
-                <HStack spacing={6}>
-                  <Text>{formatDate(post.createdAt)}</Text>
-                  {post.images.length > 0 ? <Text>{`${post.images.length} 张图`}</Text> : null}
-                  {post.visibility === "private" ? (
-                    <Label title="仅自己可见" systemImage="lock.fill" />
-                  ) : null}
-                </HStack>
-              </VStack>
-              <Spacer />
-            </HStack>
-          </NavigationLink>
-        ))}
+        {posts.map(renderPost)}
         {nextCursor ? (
           <Button
             title={loadingMore ? "加载中…" : "加载更多"}
@@ -282,7 +302,7 @@ export function HomeView({
             action={() => void loadMore()}
             onAppear={() => void loadMore()}
           />
-        ) : posts.length > 0 ? (
+        ) : posts.length > 0 || pinnedPosts.length > 0 ? (
           <Text>没有更多了</Text>
         ) : null}
       </Section>

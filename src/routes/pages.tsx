@@ -11,11 +11,14 @@ import {
 import { resolveVersions } from "../lib/images";
 import {
   dayKey,
+  decodeCursor,
   excerptFromMarkdown,
   firstLineExcerpt,
   formatDateTime,
   groupPostsByDay,
   jsonForHtml,
+  monthRange,
+  parseMonthKey,
 } from "../lib/util";
 import type { PostWithMedia } from "../services/store";
 import { isAdmin } from "../middleware/auth";
@@ -26,6 +29,8 @@ import {
   getSiteStats,
   getStorageStats,
   listAllPostsForExport,
+  listArchiveMonths,
+  listPinnedPosts,
   listPosts,
   mediaUrls,
 } from "../services/store";
@@ -47,24 +52,52 @@ pages.get("/", async (c) => {
   const settings = await getSettings(c.env);
   const admin = await isAdmin(c);
   const locateId = c.req.query("locate") ?? null;
-  const stats = await getSiteStats(c.env);
+  const month = parseMonthKey(c.req.query("month"));
+  const range = month ? monthRange(month.key, settings.site_timezone) : null;
+  const cursorParam = c.req.query("cursor") ?? null;
+  const startCursor =
+    cursorParam && decodeCursor(cursorParam) ? cursorParam : null;
+  const [stats, archiveMonths, pinnedPosts] = await Promise.all([
+    getSiteStats(c.env),
+    listArchiveMonths(c.env, admin, settings.site_timezone),
+    // Pinned section: homepage first page only. Archive views do not
+    // repeat it (pinned posts appear in their month, marked); no-JS
+    // cursor pages do not repeat it either.
+    !month && !startCursor ? listPinnedPosts(c.env, admin) : Promise.resolve([]),
+  ]);
+  const locateInPinned =
+    locateId !== null && pinnedPosts.some((post) => post.id === locateId);
   // Publish-then-locate (PRD v1.5): when ?locate=<id> names a post the
   // viewer may see, keep paging until it is included (backdated posts
   // can sit pages deep), capped so the response stays bounded. Private
-  // posts locate only for the admin; visitors get the normal feed.
+  // posts locate only for the admin; visitors get the normal feed. A
+  // newly pinned post locates in the pinned section above, so the
+  // normal feed (which excludes pinned) is not paged for it.
   let posts: PostWithMedia[] = [];
   let nextCursor: string | null = null;
   {
-    let cursor: string | null = null;
+    let cursor: string | null = locateId ? null : startCursor;
     for (let page = 0; page < 20; page++) {
-      const result = await listPosts(c.env, cursor, PAGE_SIZE, admin);
+      const result = await listPosts(c.env, cursor, PAGE_SIZE, admin, {
+        excludePinned: !month,
+        range,
+      });
       posts = posts.concat(result.posts);
       nextCursor = result.nextCursor;
       cursor = result.nextCursor;
-      if (!locateId || posts.some((post) => post.id === locateId) || !cursor) break;
+      if (
+        !locateId ||
+        locateInPinned ||
+        posts.some((post) => post.id === locateId) ||
+        !cursor
+      )
+        break;
     }
   }
   const groups = groupPostsByDay(posts, Date.now(), settings.site_timezone);
+  const loadMoreHref = nextCursor
+    ? `/?${month ? `month=${month.key}&` : ""}cursor=${encodeURIComponent(nextCursor)}`
+    : null;
   return c.html(
     <Layout
       settings={settings}
@@ -82,11 +115,63 @@ pages.get("/", async (c) => {
         imageCount={stats.imageCount}
         latestAt={stats.latestAt}
       />
-      {posts.length === 0 ? (
-        <section class="tm-empty">
-          <p class="tm-empty-title">还没有动态。</p>
-          <p>第一篇小瞬间，马上就来。</p>
+      {archiveMonths.length > 0 ? (
+        <nav class="tm-archive" aria-label="年月归档">
+          <a
+            class={`tm-archive-chip${month ? "" : " is-active"}`}
+            href="/"
+            aria-current={month ? undefined : "page"}
+          >
+            全部
+          </a>
+          {archiveMonths.map((entry) => (
+            <a
+              class={`tm-archive-chip${month?.key === entry.key ? " is-active" : ""}`}
+              href={`/?month=${entry.key}`}
+              aria-current={month?.key === entry.key ? "page" : undefined}
+            >
+              {entry.year}年{entry.month}月 · {entry.count}
+            </a>
+          ))}
+        </nav>
+      ) : null}
+      {month ? (
+        <div class="tm-archive-head">
+          <h2 class="tm-archive-title">
+            {month.year}年{month.month}月
+          </h2>
+          <a class="tm-archive-back" href="/">
+            ← 返回全部
+          </a>
+        </div>
+      ) : null}
+      {pinnedPosts.length > 0 ? (
+        <section class="tm-pinned" aria-label="置顶动态">
+          <h2 class="tm-pinned-title">置顶</h2>
+          <div class="tm-pinned-posts">
+            {pinnedPosts.map((post) => (
+              <PostCard post={post} located={post.id === locateId} />
+            ))}
+          </div>
         </section>
+      ) : null}
+      {posts.length === 0 ? (
+        pinnedPosts.length === 0 ? (
+          <section class="tm-empty">
+            <p class="tm-empty-title">
+              {month ? "这个月还没有动态。" : "还没有动态。"}
+            </p>
+            <p>
+              {month ? (
+                <a class="tm-archive-back" href="/">
+                  ← 返回全部
+                </a>
+              ) : (
+                "第一篇小瞬间，马上就来。"
+              )}
+            </p>
+          </section>
+        ) : null
       ) : (
         <>
           <div id="timeline" class="tm-feed">
@@ -102,24 +187,52 @@ pages.get("/", async (c) => {
             ))}
           </div>
           {nextCursor ? (
-            <div class="mt-2 text-center">
-              <button
-                type="button"
+            <div class="tm-load-more-wrap">
+              {/* Real link = no-JS fallback (server renders that page);
+                  app.ts intercepts for auto-load / manual append. */}
+              <a
                 id="load-more"
                 class="tm-btn tm-btn-secondary"
+                href={loadMoreHref ?? undefined}
                 data-cursor={nextCursor}
+                data-month={month?.key}
               >
                 加载更多
-              </button>
+              </a>
+              <div id="load-more-sentinel" aria-hidden="true"></div>
               <p
-                class="mt-2 min-h-6 text-sm"
+                class="tm-load-more-status"
                 id="load-more-status"
                 aria-live="polite"
               ></p>
             </div>
-          ) : null}
+          ) : (
+            <p class="tm-load-more-status" id="load-more-status" aria-live="polite">
+              已经到底啦。
+            </p>
+          )}
         </>
       )}
+      <button
+        type="button"
+        id="back-to-top"
+        class="tm-back-to-top"
+        aria-label="回到顶部"
+        hidden
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 19V5" />
+          <path d="m5 12 7-7 7 7" />
+        </svg>
+      </button>
     </Layout>,
   );
 });
@@ -324,6 +437,7 @@ pages.get("/admin", async (c) => {
                           {formatDateTime(p.created_at)}
                           {p.media.length ? ` · ${p.media.length} 张图片` : ""}
                           {p.visibility === "private" ? " · 仅自己可见" : ""}
+                          {p.pinned_at ? " · 置顶" : ""}
                         </span>
                       </div>
                       <div class="flex flex-wrap gap-1">
@@ -333,6 +447,15 @@ pages.get("/admin", async (c) => {
                         <a class="btn btn-ghost btn-sm min-h-11" href={`/admin/posts/${p.id}/edit`}>
                           编辑
                         </a>
+                        <button
+                          type="button"
+                          class="btn btn-ghost btn-sm min-h-11"
+                          data-pin-post={p.id}
+                          data-pinned={p.pinned_at ? "1" : "0"}
+                          aria-pressed={p.pinned_at ? "true" : "false"}
+                        >
+                          {p.pinned_at ? "取消置顶" : "置顶"}
+                        </button>
                         <button
                           type="button"
                           class="btn btn-ghost btn-sm min-h-11 text-error"
@@ -657,6 +780,7 @@ interface EditorInitial {
     id: string;
     content: string;
     visibility: string;
+    pinned: boolean;
     /** Epoch ms; the editor prefills the 动态日期 input from this. */
     created_at: number;
     media: { id: string; url: string; display_size: number | null; thumb_size: number | null }[];
@@ -783,6 +907,20 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
             </label>
           </div>
 
+          <div>
+            <label class="tm-private-row" for="editor-pinned">
+              <input
+                id="editor-pinned"
+                name="pinned"
+                type="checkbox"
+                class="toggle"
+                checked={initial.post?.pinned === true}
+              />
+              <span class="tm-private-label">置顶</span>
+              <span class="tm-private-hint">开启后这篇动态会展示在首页信息区下方的置顶区。</span>
+            </label>
+          </div>
+
           <p class="tm-alert tm-alert-error" id="editor-error" role="alert" hidden></p>
           <div class="tm-publish-bar">
             <span class="tm-publish-status" id="publish-summary" aria-live="polite"></span>
@@ -821,6 +959,7 @@ pages.get("/admin/posts/:id/edit", async (c) => {
           id: post.id,
           content: post.content,
           visibility: post.visibility,
+          pinned: post.pinned_at !== null && post.pinned_at !== undefined,
           created_at: post.created_at,
           media: post.media.map((m) => {
             const resolved = resolveVersions(m);

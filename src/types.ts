@@ -24,6 +24,8 @@ export interface PostRow {
   deleted_at: number | null;
   /** 'public' | 'private' (PRD v1.5 4.7); legacy rows default to public. */
   visibility: string;
+  /** Epoch ms when pinned; null = not pinned (2026-12-29). */
+  pinned_at: number | null;
   publish_idempotency_key: string | null;
   publish_request_hash: string | null;
 }

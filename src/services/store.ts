@@ -7,7 +7,12 @@ import {
 } from "../lib/images";
 import { renderMarkdown } from "../lib/markdown";
 import { canTransition, type MediaStatus } from "../lib/media-state";
-import { decodeCursor, encodeCursor } from "../lib/util";
+import {
+  archiveMonthsFromTimestamps,
+  decodeCursor,
+  encodeCursor,
+  type ArchiveMonth,
+} from "../lib/util";
 import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings } from "../types";
 
 // ---------------------------------------------------------------- settings
@@ -91,29 +96,51 @@ export async function attachMedia(env: Env, posts: PostRow[]): Promise<PostWithM
   return posts.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
 }
 
+export interface ListPostsOptions {
+  /** Homepage/API normal feed: pinned posts live in their own section. */
+  excludePinned?: boolean;
+  /** Half-open created_at range for a year/month archive view. */
+  range?: { start: number; end: number } | null;
+}
+
 /**
  * Visible posts only: soft-deleted posts never appear; private posts
  * (PRD v1.5 4.7) appear only when includePrivate (admin session or a
  * read-scoped API token). Visitors never see them in any list.
+ *
+ * Pinned posts (2026-12-29) are excluded from the normal feed when
+ * excludePinned is set (they render in the separate pinned section, so
+ * they never repeat); archive views pass a month range without
+ * excludePinned, so a pinned post still appears in its own month in
+ * chronological position, marked as pinned. The cursor stays a plain
+ * (created_at, id) tuple over whichever filtered set is being paged.
  */
 export async function listPosts(
   env: Env,
   cursorValue: string | null | undefined,
   limit: number,
   includePrivate = false,
+  options: ListPostsOptions = {},
 ): Promise<{ posts: PostWithMedia[]; nextCursor: string | null }> {
   const cursor = decodeCursor(cursorValue);
-  const visibilityClause = includePrivate ? "" : " AND visibility = 'public'";
-  const query = cursor
-    ? env.DB.prepare(
-        `SELECT * FROM posts
-         WHERE deleted_at IS NULL${visibilityClause} AND (created_at < ? OR (created_at = ? AND id < ?))
-         ORDER BY created_at DESC, id DESC LIMIT ?`,
-      ).bind(cursor.c, cursor.c, cursor.i, limit + 1)
-    : env.DB.prepare(
-        `SELECT * FROM posts WHERE deleted_at IS NULL${visibilityClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
-      ).bind(limit + 1);
-  const rows = await query.all<PostRow>();
+  const clauses = ["deleted_at IS NULL"];
+  const binds: unknown[] = [];
+  if (!includePrivate) clauses.push("visibility = 'public'");
+  if (options.excludePinned) clauses.push("pinned_at IS NULL");
+  if (options.range) {
+    clauses.push("created_at >= ? AND created_at < ?");
+    binds.push(options.range.start, options.range.end);
+  }
+  if (cursor) {
+    clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
+    binds.push(cursor.c, cursor.c, cursor.i);
+  }
+  const rows = await env.DB.prepare(
+    `SELECT * FROM posts WHERE ${clauses.join(" AND ")}
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
+  )
+    .bind(...binds, limit + 1)
+    .all<PostRow>();
   const page = rows.results.slice(0, limit);
   const hasMore = rows.results.length > limit;
   const last = page[page.length - 1];
@@ -121,6 +148,46 @@ export async function listPosts(
     posts: await attachMedia(env, page),
     nextCursor: hasMore && last ? encodeCursor({ c: last.created_at, i: last.id }) : null,
   };
+}
+
+/**
+ * All pinned posts for the homepage pinned section / API pinned_posts,
+ * most recently pinned first. Private pinned posts are admin/token only,
+ * exactly like private posts everywhere else.
+ */
+export async function listPinnedPosts(
+  env: Env,
+  includePrivate = false,
+): Promise<PostWithMedia[]> {
+  const rows = await env.DB.prepare(
+    `SELECT * FROM posts
+     WHERE deleted_at IS NULL AND pinned_at IS NOT NULL${
+       includePrivate ? "" : " AND visibility = 'public'"
+     }
+     ORDER BY pinned_at DESC, created_at DESC, id DESC`,
+  ).all<PostRow>();
+  return attachMedia(env, rows.results);
+}
+
+/**
+ * Year/month archive entries with counts, bucketed in the site timezone.
+ * Visitors count public posts only; the admin counts private ones too.
+ * Personal-site scale: timestamps are grouped in memory (no SQL tz math).
+ */
+export async function listArchiveMonths(
+  env: Env,
+  includePrivate = false,
+  timeZone = "Asia/Shanghai",
+): Promise<ArchiveMonth[]> {
+  const rows = await env.DB.prepare(
+    `SELECT created_at FROM posts WHERE deleted_at IS NULL${
+      includePrivate ? "" : " AND visibility = 'public'"
+    }`,
+  ).all<{ created_at: number }>();
+  return archiveMonthsFromTimestamps(
+    rows.results.map((row) => row.created_at),
+    timeZone,
+  );
 }
 
 export async function getPost(
@@ -236,6 +303,8 @@ export function serializePost(post: PostWithMedia) {
     content: post.content,
     content_html: renderMarkdown(post.content),
     visibility: post.visibility ?? "public",
+    pinned: post.pinned_at !== null && post.pinned_at !== undefined,
+    pinned_at: post.pinned_at ?? null,
     created_at: post.created_at,
     updated_at: post.updated_at,
     url: `/post/${post.id}`,

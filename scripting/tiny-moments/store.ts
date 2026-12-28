@@ -25,6 +25,8 @@ export type LocalDraft = {
   baseUpdatedAt: string | null
   content: string
   isPrivate: boolean
+  /** 置顶开关；旧草稿可能缺失，按 false 处理 */
+  isPinned?: boolean
   /** 动态日期（毫秒时间戳） */
   dateMs: number
   /** 用户是否手动改过日期（新建时决定是否提交补发日期） */

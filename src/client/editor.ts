@@ -61,6 +61,7 @@ interface Initial {
     id: string;
     content: string;
     visibility?: string;
+    pinned?: boolean;
     created_at?: number;
     media: InitialMedia[];
   } | null;
@@ -121,6 +122,7 @@ const postId = initial.post?.id ?? null;
 const form = $<HTMLFormElement>("editor-form");
 const dateInput = $<HTMLInputElement>("editor-date");
 const privateInput = $<HTMLInputElement>("editor-private");
+const pinnedInput = $<HTMLInputElement>("editor-pinned");
 const dateClearButton = $<HTMLButtonElement>("editor-date-clear");
 const contentInput = $<HTMLTextAreaElement>("content");
 const editPane = $("write-edit-pane");
@@ -343,6 +345,11 @@ privateInput?.addEventListener("change", () => {
   scheduleDraft();
   updatePublishState();
 });
+pinnedInput?.addEventListener("change", () => {
+  dirty = true;
+  scheduleDraft();
+  updatePublishState();
+});
 dateClearButton?.addEventListener("click", () => {
   if (!dateInput || !dateInput.value) return;
   dateInput.value = "";
@@ -437,6 +444,7 @@ function saveDraftNow(): void {
   const data = {
     content: getContent(),
     visibilityPrivate: privateInput?.checked === true,
+    pinned: pinnedInput?.checked === true,
     postDate: dateInput?.value || null,
     mediaIds: readyMediaIds(),
   };
@@ -444,7 +452,8 @@ function saveDraftNow(): void {
     !data.content.trim() &&
     data.mediaIds.length === 0 &&
     !data.postDate &&
-    !data.visibilityPrivate;
+    !data.visibilityPrivate &&
+    !data.pinned;
   if (empty && isNew) {
     clearDraft(draftStorageKey);
     draftSavedAt = null;
@@ -469,6 +478,7 @@ function draftDiffersFromInitial(draft: DraftData): boolean {
   return (
     (draft.visibilityPrivate === true) !==
       (initial.post?.visibility === "private") ||
+    (draft.pinned === true) !== (initial.post?.pinned === true) ||
     (draft.postDate ?? "") !== initialDateValue ||
     draft.content !== (initial.post?.content ?? "") ||
     draft.mediaIds.length !== initialIds.length ||
@@ -496,6 +506,7 @@ draftRestoreButton?.addEventListener("click", () => {
   if (draftBanner) draftBanner.hidden = true;
   if (dateInput) dateInput.value = draft.postDate ?? "";
   if (privateInput) privateInput.checked = draft.visibilityPrivate === true;
+  if (pinnedInput) pinnedInput.checked = draft.pinned === true;
   setContent(draft.content);
   // Restored media are already-uploaded ready items; removing one only
   // unreferences it locally (server cleanup handles the rest). Images
@@ -1182,6 +1193,7 @@ form?.addEventListener("submit", async (event) => {
     media_ids: mediaIds,
     post_date: postDate ? postDate.toISOString() : null,
     visibility: privateInput?.checked ? "private" : "public",
+    pinned: pinnedInput?.checked === true,
   };
   // Publish idempotency: same payload signature reuses the same key, so
   // a retry after a timeout cannot create a duplicate post.

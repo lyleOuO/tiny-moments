@@ -31,6 +31,8 @@ export type Post = {
   id: string
   content: string
   visibility: Visibility
+  pinned: boolean
+  pinnedAt: string | null
   createdAt: string
   updatedAt: string | null
   images: PostImage[]
@@ -46,7 +48,10 @@ export type SiteInfo = {
 }
 
 export type PostListPage = {
+  /** 普通信息流（不含置顶，与网页口径一致） */
   posts: Post[]
+  /** 置顶动态（仅第一页返回，单独展示，不与 posts 重复） */
+  pinnedPosts: Post[]
   nextCursor: string | null
 }
 
@@ -62,6 +67,7 @@ export type PostPayload = {
   content: string
   mediaIds: string[]
   visibility: Visibility
+  pinned: boolean
   /** 补发日期 ISO 8601；undefined 表示用服务端当前时间（新建）或不改（编辑时仍会传原值） */
   dateIso?: string
   /** 编辑乐观锁基准（原动态 updated_at） */
@@ -186,6 +192,8 @@ function normalizePost(raw: unknown): Post | null {
     id,
     content: typeof r.content === "string" ? r.content : "",
     visibility: r.visibility === "private" ? "private" : "public",
+    pinned: r.pinned === true || r.pinned_at !== null && r.pinned_at !== undefined,
+    pinnedAt: asIsoDate(r.pinned_at),
     createdAt: asIsoDate(r.created_at) ?? "",
     updatedAt: asIsoDate(r.updated_at),
     images,
@@ -310,8 +318,10 @@ export class ApiClient {
       : `?limit=${limit}`
     const data = await this.requestJson(`/api/v1/posts${query}`)
     const rawPosts = Array.isArray(data.posts) ? data.posts : []
+    const rawPinned = Array.isArray(data.pinned_posts) ? data.pinned_posts : []
     return {
       posts: rawPosts.map(normalizePost).filter((p): p is Post => p !== null),
+      pinnedPosts: rawPinned.map(normalizePost).filter((p): p is Post => p !== null),
       nextCursor: asString(data.next_cursor),
     }
   }
@@ -328,6 +338,7 @@ export class ApiClient {
       content: payload.content,
       media_ids: payload.mediaIds,
       visibility: payload.visibility,
+      pinned: payload.pinned,
     }
     if (payload.dateIso) {
       // 两种字段口径同值提交（见文件头说明）

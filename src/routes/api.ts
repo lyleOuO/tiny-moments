@@ -9,7 +9,9 @@ import {
 import { renderMarkdown } from "../lib/markdown";
 import {
   decodeCursor,
+  monthRange,
   newId,
+  parseMonthKey,
   newSessionToken,
   parsePostDate,
   sha256Hex,
@@ -31,6 +33,7 @@ import {
   getSettings,
   getSiteStats,
   getStorageStats,
+  listPinnedPosts,
   listPosts,
   markMediaDeleting,
   runCleanup,
@@ -80,6 +83,9 @@ interface PostInput {
    * keep existing on edit. */
   visibility: "public" | "private";
   visibilityProvided: boolean;
+  /** Pinned state (2026-12-29); omitted = unpinned on create, keep on edit. */
+  pinned: boolean;
+  pinnedProvided: boolean;
 }
 
 function parseMediaIds(body: Record<string, unknown>): string[] | null {
@@ -135,6 +141,10 @@ function validatePostInput(
   ) {
     return { error: "可见性只能是 public 或 private。" };
   }
+  const pinnedRaw = body.pinned;
+  if (pinnedRaw !== undefined && typeof pinnedRaw !== "boolean") {
+    return { error: "置顶状态只能是 true 或 false。" };
+  }
   return {
     title,
     titleProvided: titleRaw !== undefined,
@@ -144,6 +154,8 @@ function validatePostInput(
     postDate: parsedDate.ts,
     visibility: visibilityRaw === "private" ? "private" : "public",
     visibilityProvided: visibilityRaw !== undefined,
+    pinned: pinnedRaw === true,
+    pinnedProvided: pinnedRaw !== undefined,
   };
 }
 
@@ -159,6 +171,7 @@ async function requestHash(input: PostInput): Promise<string> {
       media_ids: input.mediaIds,
       post_date: input.postDate,
       visibility: input.visibility,
+      pinned: input.pinned,
     }),
   );
 }
@@ -174,9 +187,23 @@ async function legacyRequestHash(input: PostInput): Promise<string> {
 async function hashMatches(input: PostInput, stored: string | null): Promise<boolean> {
   if (!stored) return true;
   if (stored === (await requestHash(input))) return true;
+  // Pre-pinned hash shape (2026-12-29): an unpinned replay across this
+  // deploy still matches, whatever its date/visibility.
+  if (!input.pinned) {
+    const noPinned = await sha256Hex(
+      JSON.stringify({
+        title: input.title,
+        content: input.content,
+        media_ids: input.mediaIds,
+        post_date: input.postDate,
+        visibility: input.visibility,
+      }),
+    );
+    if (stored === noPinned) return true;
+  }
   // Legacy hashes predate post_date/visibility; only honour them for
   // undated public posts (the only shape they could have described).
-  if (input.postDate === null && input.visibility === "public") {
+  if (input.postDate === null && input.visibility === "public" && !input.pinned) {
     if (stored === (await legacyRequestHash(input))) return true;
     const noVisibility = await sha256Hex(
       JSON.stringify({
@@ -348,8 +375,28 @@ async function handleListPosts(c: AppContext, includePrivate: boolean): Promise<
   if (cursor && !decodeCursor(cursor)) return fail(c, 400, "invalid_cursor", "分页游标无效。");
   const requested = Number(c.req.query("limit") ?? "10");
   const limit = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.floor(requested))) : 10;
-  const { posts, nextCursor } = await listPosts(c.env, cursor, limit, includePrivate);
-  return ok(c, { posts: posts.map(serializePost), next_cursor: nextCursor });
+  // Archive scope (?month=YYYY-MM, site timezone): pinned posts stay in
+  // chronological position inside their month. Without a month, the
+  // normal feed excludes pinned posts and the first page carries them
+  // separately as pinned_posts — same口径 as the web homepage, no repeats
+  // across pages (pinned_posts only on the cursor-less first page).
+  const monthRaw = c.req.query("month") ?? null;
+  const month = monthRaw ? parseMonthKey(monthRaw) : null;
+  if (monthRaw && !month) return fail(c, 400, "invalid_month", "归档月份格式不正确。");
+  const settings = month ? await getSettings(c.env) : null;
+  const range = month ? monthRange(month.key, settings?.site_timezone) : null;
+  if (month && !range) return fail(c, 400, "invalid_month", "归档月份格式不正确。");
+  const { posts, nextCursor } = await listPosts(c.env, cursor, limit, includePrivate, {
+    excludePinned: !month,
+    range,
+  });
+  const pinnedPosts =
+    !month && !cursor ? await listPinnedPosts(c.env, includePrivate) : [];
+  return ok(c, {
+    posts: posts.map(serializePost),
+    pinned_posts: pinnedPosts.map(serializePost),
+    next_cursor: nextCursor,
+  });
 }
 
 api.get("/posts", async (c) => handleListPosts(c, await isAdmin(c)));
@@ -398,9 +445,9 @@ async function handleCreatePost(
   const createdAt = input.postDate ?? now;
   const statements = [
     c.env.DB.prepare(
-      `INSERT INTO posts (id, title, content, created_at, updated_at, visibility,
+      `INSERT INTO posts (id, title, content, created_at, updated_at, visibility, pinned_at,
                           publish_idempotency_key, publish_request_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       postId,
       input.title,
@@ -408,6 +455,7 @@ async function handleCreatePost(
       createdAt,
       now,
       input.visibility,
+      input.pinned ? now : null,
       input.idempotencyKey,
       hash,
     ),
@@ -464,7 +512,7 @@ async function handleUpdatePost(
   const now = Date.now();
   const statements = [
     c.env.DB.prepare(
-      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ? WHERE id = ?",
+      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ?, visibility = ?, pinned_at = ? WHERE id = ?",
     ).bind(
       input.titleProvided ? input.title : existing.title,
       input.content,
@@ -473,6 +521,14 @@ async function handleUpdatePost(
       input.postDate ?? existing.created_at,
       now,
       input.visibilityProvided ? input.visibility : existing.visibility,
+      // Pin state: omitted keeps existing; pinning stamps now (re-pinning
+      // an already pinned post keeps its original pinned_at/order);
+      // unpinning clears it.
+      !input.pinnedProvided
+        ? existing.pinned_at
+        : input.pinned
+          ? (existing.pinned_at ?? now)
+          : null,
       postId,
     ),
     // Flipping visibility bumps media version stamps so image URLs
@@ -520,6 +576,23 @@ async function handleUpdatePost(
 }
 
 api.put("/posts/:id", requireAdminApi, (c) => handleUpdatePost(c));
+
+/** Admin list pin/unpin toggle (2026-12-29); content/updated_at untouched. */
+api.post("/posts/:id/pin", requireAdminApi, async (c) => {
+  const postId = c.req.param("id") ?? "";
+  const body = await readJson(c);
+  if (!body || typeof body.pinned !== "boolean") {
+    return fail(c, 422, "invalid_input", "置顶状态只能是 true 或 false。");
+  }
+  const existing = await getPost(c.env, postId, true);
+  if (!existing) return fail(c, 404, "not_found", "动态不存在。");
+  const pinnedAt = body.pinned ? (existing.pinned_at ?? Date.now()) : null;
+  await c.env.DB.prepare("UPDATE posts SET pinned_at = ? WHERE id = ?")
+    .bind(pinnedAt, postId)
+    .run();
+  const post = await getPost(c.env, postId, true);
+  return ok(c, serializePost(post!));
+});
 
 async function handleDeletePost(c: AppContext): Promise<Response> {
   const postId = c.req.param("id") ?? "";

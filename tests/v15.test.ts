@@ -129,6 +129,7 @@ describe("private draft + export (PRD v1.5 4.7)", () => {
       updated_at: 0,
       deleted_at: null,
       visibility: "private",
+      pinned_at: null,
       publish_idempotency_key: null,
       publish_request_hash: null,
       media: [],

@@ -55,6 +55,7 @@ function postRow(partial: Partial<PostWithMedia>): PostWithMedia {
     updated_at: Date.UTC(2026, 11, 28, 5, 0),
     deleted_at: null,
     visibility: "public",
+    pinned_at: null,
     publish_idempotency_key: "secret-ish-key",
     publish_request_hash: "abc123",
     media: [mediaRow({})],
@@ -223,6 +224,7 @@ describe("legacy local draft compatibility", () => {
     expect(draft).toEqual({
       content: "正文",
       visibilityPrivate: false,
+      pinned: false,
       postDate: "2019-05-01T10:00",
       mediaIds: ["m1"],
       savedAt: 1000,

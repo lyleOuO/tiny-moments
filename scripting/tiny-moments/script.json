@@ -3,7 +3,7 @@
   "entry": "index.tsx",
   "icon": "photo.stack.fill",
   "color": "rgba(10, 132, 255, 1)",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "runInApp": true,
   "description": "Browse, publish, edit and delete Tiny Moments posts from your iPhone via the site API.",
   "localizedNames": {

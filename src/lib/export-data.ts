@@ -49,6 +49,11 @@ export function buildExportJson(
       title: post.title,
       content: post.content,
       visibility: post.visibility ?? "public",
+      pinned: post.pinned_at !== null && post.pinned_at !== undefined,
+      pinned_at:
+        post.pinned_at !== null && post.pinned_at !== undefined
+          ? new Date(post.pinned_at).toISOString()
+          : null,
       url: `${origin}/post/${post.id}`,
       created_at: new Date(post.created_at).toISOString(),
       updated_at: new Date(post.updated_at).toISOString(),
@@ -101,6 +106,8 @@ export function buildExportMarkdown(
     lines.push(`## ${post.title?.trim() || formatDateTime(post.created_at)}`, "");
     lines.push(`- 日期：${formatDateTime(post.created_at)}（${new Date(post.created_at).toISOString()}）`);
     if (post.visibility === "private") lines.push("- 可见性：仅自己可见（private）");
+    if (post.pinned_at !== null && post.pinned_at !== undefined)
+      lines.push(`- 置顶：是（pinned_at ${new Date(post.pinned_at).toISOString()}）`);
     lines.push(`- 链接：${origin}/post/${post.id}`, "");
     if (post.content.trim()) lines.push(post.content.trim(), "");
     post.media.forEach((m, index) => {

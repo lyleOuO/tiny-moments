@@ -22,6 +22,7 @@ export function PostCard(props: {
   const hasBody = post.content.trim().length > 0;
   const maybeLong = !detail && hasBody && likelyLongPost(post.content);
   const isPrivate = post.visibility === "private";
+  const isPinned = post.pinned_at !== null && post.pinned_at !== undefined;
   return (
     <article
       class={`tm-post${props.located ? " is-located" : ""}`}
@@ -29,6 +30,24 @@ export function PostCard(props: {
       data-post-id={post.id}
     >
       <div class="tm-post-meta">
+        {isPinned ? (
+          <span class="tm-pinned-badge">
+            <svg
+              class="tm-pinned-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4h6l-1 7 3 3H7l3-3-1-7Z" />
+              <path d="M12 14v7" />
+            </svg>
+            置顶
+          </span>
+        ) : null}
         {isPrivate ? (
           <span class="tm-private-badge">
             <svg
