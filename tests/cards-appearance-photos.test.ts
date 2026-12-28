@@ -120,12 +120,16 @@ describe("card feed (2026-12-29 卡片式)", () => {
 });
 
 describe("appearance settings (2026-12-29)", () => {
-  it("defaults: primary only, teal in both schemes, no veil/panel/blur vars", () => {
+  it("defaults: indigo palette in both schemes, no veil/panel/blur vars", () => {
     const { light, dark } = appearanceVars(APPEARANCE_DEFAULTS);
-    expect(light).toMatchObject({ primary: "#0f766e" });
-    expect(dark).toMatchObject({ primary: "#14b8a6" });
+    expect(light).toMatchObject({ primary: "#2f27ce", secondary: "#dedcff", accent: "#433bff", primaryHover: "#433bff", primarySoft: "#dedcff" });
+    expect(dark).toMatchObject({ primary: "#8b85ff", secondary: "#26215c", accent: "#9d97ff" });
+    expect(contrastRatio(dark.primary, "#15132e")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.primary, "#dedcff")).toBeGreaterThanOrEqual(4.5);
     expect(light).not.toHaveProperty("veil");
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-primary:#0f766e");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-primary:#2f27ce");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-secondary:#dedcff");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-accent:#433bff");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-veil");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-panel");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-bg-blur");
@@ -156,7 +160,7 @@ describe("appearance settings (2026-12-29)", () => {
       primary: "#facc15", // far too light for link text on white
     });
     expect(contrastRatio(light.primary, "#ffffff")).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(dark.primary, "#201d1a")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.primary, "#15132e")).toBeGreaterThanOrEqual(4.5);
     // A preset that already passes is untouched in light mode.
     expect(
       appearanceVars({ ...APPEARANCE_DEFAULTS, primary: "#be123c" }).light.primary,
@@ -210,7 +214,7 @@ describe("appearance settings (2026-12-29)", () => {
     const json = buildExportJson(settings, [], "https://example.com", 0);
     expect(json.site.appearance).toEqual(APPEARANCE_DEFAULTS);
     const md = buildExportMarkdown(settings, [], "https://example.com", 0);
-    expect(md).toContain("外观：主色 #0f766e");
+    expect(md).toContain("外观：主色 #2f27ce");
     expect(md).not.toContain("遮罩");
     expect(json.site).not.toHaveProperty("background");
   });

@@ -217,7 +217,8 @@ describe("plain background + auto-load wiring (2026-12-29)", () => {
     expect(css).toContain("overflow-x: auto");
     expect(css).toContain("scrollbar-width: none");
     expect(css).toContain(".tm-archive-chip.is-active");
-    expect(css).toContain("border-bottom-color: var(--tm-primary)");
+    expect(css).toContain("border-bottom-color: var(--tm-accent)");
+    expect(css).toContain("background: var(--tm-secondary)");
     expect(css).not.toContain(".tm-pinned-title");
     expect(pages).not.toContain("tm-pinned-title");
     expect(pages).toContain("tm-archive-count");

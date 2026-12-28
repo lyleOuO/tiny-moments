@@ -8,9 +8,11 @@
  * Pure and dependency-free so the admin client can reuse the exact same
  * normalisation + variable derivation for its live preview.
  *
- * Default primary teal #0f766e (dark #14b8a6). A custom primary is
- * lightened for dark mode; the untouched default keeps its hand-picked
- * dark teal.
+ * Palette (2026-12-29, owner-picked via Realtime Colors):
+ * text #050315 / background #fbfbfe / primary #2f27ce /
+ * secondary #dedcff / accent #433bff. A custom primary is lightened
+ * for dark mode; the untouched default keeps its hand-picked dark
+ * indigo, and secondary/accent derive from the chosen primary.
  */
 
 export interface AppearanceSettings {
@@ -19,21 +21,22 @@ export interface AppearanceSettings {
 }
 
 export const APPEARANCE_DEFAULTS: AppearanceSettings = {
-  primary: "#0f766e",
+  primary: "#2f27ce",
 };
 
 /** Preset swatches offered beside the custom colour input. */
 export const PRIMARY_PRESETS: { name: string; value: string }[] = [
+  { name: "靛蓝", value: "#2f27ce" },
+  { name: "亮靛", value: "#433bff" },
   { name: "青", value: "#0f766e" },
   { name: "玫红", value: "#be123c" },
-  { name: "蓝", value: "#1d4ed8" },
   { name: "紫", value: "#6d28d9" },
   { name: "橙", value: "#c2410c" },
   { name: "绿", value: "#166534" },
   { name: "墨灰", value: "#334155" },
 ];
 
-const DARK_DEFAULT_PRIMARY = "#14b8a6";
+const DARK_DEFAULT_PRIMARY = "#8b85ff";
 
 /** Validate a hex colour (#rgb or #rrggbb); null when not a hex colour. */
 export function normalizeHexColor(value: unknown): string | null {
@@ -122,28 +125,52 @@ export interface AppearanceVars {
   primaryHover: string;
   primarySoft: string;
   primaryText: string;
+  /** Secondary tint: selected / marker backgrounds (= primarySoft). */
+  secondary: string;
+  /** Accent: link hover, focus ring, input focus border. */
+  accent: string;
 }
 
 function varsFor(appearance: AppearanceSettings, dark: boolean): AppearanceVars {
+  const isDefault = appearance.primary === APPEARANCE_DEFAULTS.primary;
+  const surface = dark ? "#15132e" : "#ffffff";
   const basePrimary = dark
-    ? appearance.primary === APPEARANCE_DEFAULTS.primary
+    ? isDefault
       ? DARK_DEFAULT_PRIMARY
-      : mixHex(appearance.primary, "#ffffff", 0.25)
+      : mixHex(appearance.primary, "#ffffff", 0.45)
     : appearance.primary;
-  const primary = ensureReadable(basePrimary, dark ? "#201d1a" : "#ffffff", dark);
+  const primary = ensureReadable(basePrimary, surface, dark);
+  // Default palette keeps its exact secondary/accent; a custom primary
+  // derives both so selected/marker tints and hover/focus stay in-family.
+  const secondary = isDefault
+    ? dark
+      ? "#26215c"
+      : "#dedcff"
+    : dark
+      ? mixHex(primary, "#0b0a1f", 0.68)
+      : mixHex(primary, "#ffffff", 0.86);
+  const accent = ensureReadable(
+    isDefault
+      ? dark
+        ? "#9d97ff"
+        : "#433bff"
+      : dark
+        ? mixHex(primary, "#ffffff", 0.18)
+        : mixHex(primary, "#433bff", 0.35),
+    surface,
+    dark,
+  );
   return {
     primary,
-    primaryHover: dark
-      ? mixHex(primary, "#ffffff", 0.18)
-      : mixHex(primary, "#000000", 0.12),
-    primarySoft: dark
-      ? mixHex(primary, "#000000", 0.72)
-      : mixHex(primary, "#ffffff", 0.9),
-    // Button label: whichever of white / near-black reads better.
+    primaryHover: accent,
+    primarySoft: secondary,
+    // Button label: whichever of white / palette text reads better.
     primaryText:
-      contrastRatio(primary, "#ffffff") >= contrastRatio(primary, "#0b1512")
+      contrastRatio(primary, "#ffffff") >= contrastRatio(primary, "#050315")
         ? "#ffffff"
-        : "#0b1512",
+        : "#050315",
+    secondary,
+    accent,
   };
 }
 
@@ -162,6 +189,8 @@ function varBlock(vars: AppearanceVars): string {
     `--tm-primary-hover:${vars.primaryHover}`,
     `--tm-primary-soft:${vars.primarySoft}`,
     `--tm-primary-text:${vars.primaryText}`,
+    `--tm-secondary:${vars.secondary}`,
+    `--tm-accent:${vars.accent}`,
   ].join(";");
 }
 

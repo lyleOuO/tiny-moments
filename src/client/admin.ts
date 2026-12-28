@@ -218,6 +218,8 @@ if (appearanceForm) {
     root.setProperty("--tm-primary-hover", vars.primaryHover);
     root.setProperty("--tm-primary-soft", vars.primarySoft);
     root.setProperty("--tm-primary-text", vars.primaryText);
+    root.setProperty("--tm-secondary", vars.secondary);
+    root.setProperty("--tm-accent", vars.accent);
     swatches.forEach((swatch) => {
       const active = swatch.dataset.primaryPreset === appearance.primary;
       swatch.classList.toggle("is-active", active);
@@ -272,7 +274,7 @@ if (appearanceForm) {
 
   $("appearance-reset")?.addEventListener("click", () => {
     const d = appearanceForm.dataset;
-    setPrimary(d.defaultPrimary ?? "#0f766e");
+    setPrimary(d.defaultPrimary ?? "#2f27ce");
     void saveAppearance("已恢复默认外观。");
   });
 }

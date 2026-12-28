@@ -51,8 +51,8 @@ export function Layout(props: {
         {/* Browser chrome follows the system scheme (明暗跟随系统,
             no manual switch — owner removed the footer capsule
             2026-12-29); media-scoped theme-color needs no JS. */}
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f7" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161412" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbfe" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0a1f" />
         {meta.noindex || kind !== "public" ? (
           <meta name="robots" content="noindex, nofollow" />
         ) : null}

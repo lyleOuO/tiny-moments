@@ -31,9 +31,9 @@
   --color-base-content: var(--tm-text);
   --color-primary: var(--tm-primary);
   --color-primary-content: var(--tm-primary-text);
-  --color-secondary: var(--tm-text-muted);
-  --color-secondary-content: var(--tm-primary-text);
-  --color-accent: var(--tm-primary);
+  --color-secondary: var(--tm-secondary);
+  --color-secondary-content: var(--tm-text);
+  --color-accent: var(--tm-accent);
   --color-accent-content: var(--tm-primary-text);
   --color-neutral: var(--tm-text);
   --color-neutral-content: var(--tm-surface);
@@ -71,17 +71,22 @@
 @layer base {
   /* ---- Design tokens (PRD 7.6): the single source of visual truth ---- */
   :root {
-    /* Colors — one restrained light theme, body text contrast >= 4.5:1. */
-    --tm-bg: #faf9f7;
+    /* Colors — owner palette 2026-12-29 (Realtime Colors):
+       text #050315 / background #fbfbfe / primary #2f27ce /
+       secondary #dedcff / accent #433bff; muted/border/shadow are
+       indigo-tinted derivations, body text contrast >= 4.5:1. */
+    --tm-bg: #fbfbfe;
     --tm-surface: #ffffff;
-    --tm-surface-muted: #f1eee8;
-    --tm-text: #1f2328;
-    --tm-text-muted: #59636f;
-    --tm-border: #e5e0d5;
-    --tm-primary: #0f766e;
-    --tm-primary-hover: #115e59;
-    --tm-primary-soft: #e2f2ef;
+    --tm-surface-muted: #efeeff;
+    --tm-text: #050315;
+    --tm-text-muted: #55536e;
+    --tm-border: #d8d5fa;
+    --tm-primary: #2f27ce;
+    --tm-primary-hover: #433bff;
+    --tm-primary-soft: #dedcff;
     --tm-primary-text: #ffffff;
+    --tm-secondary: #dedcff;
+    --tm-accent: #433bff;
     --tm-danger: #b42318;
     --tm-danger-hover: #912018;
     --tm-danger-soft: #fef3f2;
@@ -89,12 +94,12 @@
     --tm-success-soft: #ecfdf3;
     --tm-warning: #b54708;
     --tm-warning-soft: #fffaeb;
-    --tm-info: #175cd3;
-    --tm-info-soft: #eff8ff;
+    --tm-info: #2f27ce;
+    --tm-info-soft: #ececfe;
     --tm-on-cover: #ffffff;
     --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
-    --tm-card-shadow: 0 2px 14px rgb(31 35 40 / 0.07);
+    --tm-card-shadow: 0 1px 3px rgb(5 3 21 / 0.05), 0 6px 20px rgb(47 39 206 / 0.06);
 
     /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
     --tm-space-1: 0.25rem;
@@ -119,8 +124,8 @@
     --tm-leading: 1.7;
 
     /* Shadows — only where needed (avatar, publish bar, dialogs). */
-    --tm-shadow-sm: 0 1px 2px rgb(31 35 40 / 0.08);
-    --tm-shadow-md: 0 8px 24px rgb(31 35 40 / 0.14);
+    --tm-shadow-sm: 0 1px 2px rgb(5 3 21 / 0.08);
+    --tm-shadow-md: 0 8px 24px rgb(5 3 21 / 0.16);
 
     /* Layout sizes (PRD 4.1 / 4.2). */
     --tm-content-width: 680px;
@@ -145,28 +150,32 @@
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --tm-bg: #161412;
-      --tm-surface: #201d1a;
-      --tm-surface-muted: #2a2622;
-      --tm-text: #ece7df;
-      --tm-text-muted: #a89f93;
-      --tm-border: #3a352f;
-      --tm-primary: #14b8a6;
-      --tm-primary-hover: #2dd4bf;
-      --tm-primary-soft: #123b36;
-      --tm-primary-text: #06231f;
+      /* Dark: same indigo family — deep indigo ground, light text,
+         primary/accent lifted for >= 4.5:1 small text on cards. */
+      --tm-bg: #0b0a1f;
+      --tm-surface: #15132e;
+      --tm-surface-muted: #1e1b3d;
+      --tm-text: #f4f3ff;
+      --tm-text-muted: #b8b4d6;
+      --tm-border: #2e2a55;
+      --tm-primary: #8b85ff;
+      --tm-primary-hover: #9d97ff;
+      --tm-primary-soft: #26215c;
+      --tm-primary-text: #050315;
+      --tm-secondary: #26215c;
+      --tm-accent: #9d97ff;
       --tm-danger: #f97066;
       --tm-danger-hover: #fda29b;
-      --tm-danger-soft: #3a1d1a;
+      --tm-danger-soft: #3a1d2e;
       --tm-success: #32d583;
-      --tm-success-soft: #123527;
+      --tm-success-soft: #102e2a;
       --tm-warning: #fdb022;
-      --tm-warning-soft: #3a2c10;
-      --tm-info: #84adff;
-      --tm-info-soft: #1c2b4a;
+      --tm-warning-soft: #382a12;
+      --tm-info: #9d97ff;
+      --tm-info-soft: #211d4d;
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
-      --tm-card-shadow: 0 2px 14px rgb(0 0 0 / 0.35);
+      --tm-card-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 6px 20px rgb(0 0 0 / 0.3);
     }
   }
 
@@ -189,11 +198,11 @@
     overflow-x: hidden;
   }
   ::selection {
-    background: var(--tm-primary-soft);
+    background: var(--tm-secondary);
   }
   /* Visible keyboard focus everywhere (PRD 13.4). */
   :focus-visible {
-    outline: 2px solid var(--tm-primary);
+    outline: 2px solid var(--tm-accent);
     outline-offset: 2px;
   }
   /* Admin daisyUI controls keep >= 44px touch targets (PRD 4.1 / 13.1). */
@@ -397,8 +406,8 @@
   }
   .tm-input:focus,
   .tm-textarea:focus {
-    border-color: var(--tm-primary);
-    box-shadow: 0 0 0 3px var(--tm-primary-soft);
+    border-color: var(--tm-accent);
+    box-shadow: 0 0 0 3px var(--tm-secondary);
   }
   .tm-input[aria-invalid="true"],
   .tm-textarea[aria-invalid="true"] {
@@ -511,7 +520,7 @@
   }
   .tm-stat-link:hover strong,
   .tm-stat-link:focus-visible strong {
-    color: var(--tm-primary);
+    color: var(--tm-accent);
   }
 
   /* ---- Cover + profile (PRD 4.2) ------------------------------------- */
@@ -761,6 +770,9 @@
     display: inline-flex;
     align-items: center;
     gap: var(--tm-space-1);
+    padding: 2px 8px;
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-secondary);
     color: var(--tm-text-muted);
     font-size: var(--tm-text-sm);
     font-weight: 600;
@@ -833,7 +845,10 @@
     white-space: nowrap;
   }
   .tm-archive-chip.is-active {
-    border-bottom-color: var(--tm-primary);
+    border-bottom-color: var(--tm-accent);
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-secondary);
+    padding-inline: 10px;
     color: var(--tm-primary);
     font-weight: 700;
   }
@@ -1131,6 +1146,9 @@
     text-underline-offset: 2px;
     overflow-wrap: anywhere;
   }
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) a:hover {
+    color: var(--tm-accent);
+  }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) code {
     background: var(--tm-surface-muted);
     border: 1px solid var(--tm-border);
@@ -1420,8 +1438,8 @@
   }
   .tm-write-tab[aria-selected="true"],
   .tm-write-tab.is-active {
-    border-color: var(--tm-primary);
-    background: var(--tm-primary-soft);
+    border-color: var(--tm-accent);
+    background: var(--tm-secondary);
     color: var(--tm-primary);
   }
 
@@ -1833,6 +1851,8 @@
     height: 24px;
   }
   .tm-admin-tab.is-active {
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-secondary);
     color: var(--tm-primary);
     font-weight: 700;
   }
@@ -1926,8 +1946,8 @@
       height: 20px;
     }
     .tm-admin-tab.is-active {
-      border-left-color: var(--tm-primary);
-      background: var(--tm-primary-soft);
+      border-left-color: var(--tm-accent);
+      background: var(--tm-secondary);
     }
     .tm-publish-bar {
       /* No bottom nav on desktop: sit on the viewport bottom, aligned
