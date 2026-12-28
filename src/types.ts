@@ -1,8 +1,10 @@
 export interface Env {
   DB: D1Database;
   MEDIA: R2Bucket;
-  /** Workers Secret. Never stored in the repo or D1. */
+  /** Workers Secret (legacy plaintext, transitional fallback only). */
   ADMIN_PASSWORD?: string;
+  /** Workers Secret: "sha256:<hex>" of the admin password (PRD v1.3 5.1). */
+  ADMIN_PASSWORD_HASH?: string;
   SESSION_TTL_DAYS?: string;
   /** Original (pre-compression) image cap in MB, enforced in the browser. */
   MAX_IMAGE_MB?: string;
@@ -10,6 +12,7 @@ export interface Env {
   MAX_DISPLAY_MB?: string;
   /** Processed thumb version cap in MB, enforced by the upload API. */
   MAX_THUMB_MB?: string;
+  MAX_THUMB_KB?: string;
 }
 
 export interface PostRow {
@@ -18,6 +21,9 @@ export interface PostRow {
   content: string;
   created_at: number;
   updated_at: number;
+  deleted_at: number | null;
+  publish_idempotency_key: string | null;
+  publish_request_hash: string | null;
 }
 
 export interface MediaRow {
@@ -37,6 +43,10 @@ export interface MediaRow {
   thumb_height: number | null;
   display_size: number | null;
   thumb_size: number | null;
+  status: string;
+  upload_idempotency_key: string | null;
+  upload_fingerprint: string | null;
+  updated_at: number | null;
 }
 
 export interface PendingUploadRow {
@@ -55,11 +65,27 @@ export interface PendingUploadRow {
   thumb_height: number | null;
   display_size: number | null;
   thumb_size: number | null;
+  status: string;
+  upload_idempotency_key: string | null;
+  upload_fingerprint: string | null;
+  updated_at: number | null;
+}
+
+export interface SiteAsset {
+  /** R2 object key, e.g. site/cover/{asset_id}.webp */
+  key: string;
+  asset_id: string;
+  width: number;
+  height: number;
+  size: number;
 }
 
 export interface SiteSettings {
   site_name: string;
   site_description: string;
+  site_timezone: string;
+  cover: (SiteAsset & { url: string }) | null;
+  avatar: (SiteAsset & { url: string }) | null;
 }
 
 export const MAX_IMAGES_PER_POST = 12;
@@ -73,19 +99,26 @@ function mbVar(value: string | undefined, fallback: number, cap: number): number
   return Math.floor(safe * 1024 * 1024);
 }
 
-/** Original image cap (20 MB, PRD 10.3) — checked in the browser pre-compression. */
+/** Original image cap (10 MB, PRD v1.3 10.3) — checked in the browser. */
 export function maxImageBytes(env: Env): number {
-  return mbVar(env.MAX_IMAGE_MB, 20, 50);
+  return mbVar(env.MAX_IMAGE_MB, 10, 50);
 }
 
-/** Processed display version cap (12 MB, PRD 10.9) — checked by the upload API. */
+/** Display hard cap (2 MB, PRD v1.3 10.3) — checked by the upload API. */
 export function maxDisplayBytes(env: Env): number {
-  return mbVar(env.MAX_DISPLAY_MB, 12, 50);
+  const raw = Number(env.MAX_DISPLAY_MB ?? "2");
+  const mb = Number.isFinite(raw) && raw > 0 && raw <= 50 ? raw : 2;
+  return Math.floor(mb * 1024 * 1024);
 }
 
-/** Processed thumb version cap (4 MB, PRD 10.9) — checked by the upload API. */
-export function maxThumbBytes(env: Env): number {
-  return mbVar(env.MAX_THUMB_MB, 4, 20);
+/** Thumb hard cap (300 KB, PRD v1.3 10.3). MAX_THUMB_KB overrides; legacy
+ * MAX_THUMB_MB values above 1 are treated as stale v1.2 config and ignored. */
+export function maxThumbBytes(env: Env & { MAX_THUMB_KB?: string }): number {
+  const kb = Number(env.MAX_THUMB_KB ?? "");
+  if (Number.isFinite(kb) && kb > 0 && kb <= 4096) return Math.floor(kb * 1024);
+  const mb = Number(env.MAX_THUMB_MB ?? "");
+  if (Number.isFinite(mb) && mb > 0 && mb <= 1) return Math.floor(mb * 1024 * 1024);
+  return 300 * 1024;
 }
 
 export function sessionTtlMs(env: Env): number {

@@ -1,8 +1,8 @@
 # Tiny Moments
 
-一个部署在 Cloudflare 上的极简个人动态网站：单管理员发布 Markdown 文字和照片（每篇最多 12 张），访客无需登录即可浏览。没有注册、评论、点赞、关注、草稿或定时发布——严格按 [PRD V1.2](docs/PRD-v1.2.md) 实现（V1.0/V1.1 保留在 [docs/PRD.md](docs/PRD.md) 与 [docs/PRD-v1.1.md](docs/PRD-v1.1.md) 备查）。
+一个部署在 Cloudflare 上的极简个人动态网站：单管理员发布 Markdown 文字和照片（每篇最多 12 张），访客无需登录即可浏览。没有注册、评论、点赞、关注、草稿或定时发布——严格按 [PRD V1.3](docs/PRD-v1.3.md) 实现（V1.0–V1.2 保留在 [docs/PRD.md](docs/PRD.md)、[docs/PRD-v1.1.md](docs/PRD-v1.1.md) 与 [docs/PRD-v1.2.md](docs/PRD-v1.2.md) 备查）。
 
-**技术栈（PRD V1.2 正式标准）：** Hono + Hono JSX/SSR + Tailwind CSS 4 + daisyUI + 原生 JavaScript + EasyMDE（仅后台编辑页）+ PhotoSwipe（仅前台灯箱）+ 浏览器端 Canvas 图片压缩（thumb/display 双版本，零新增依赖）+ Cloudflare Workers / Workers Assets + D1 + R2。不引入 React/Vue/Next.js，不依赖运行时 CDN 与网络字体：Tailwind/daisyUI 在构建期编译，EasyMDE/PhotoSwipe 在构建期打包，产物输出到 `public/dist/`（不提交仓库）并由 Workers Assets 分发。
+**技术栈（PRD V1.3 正式标准）：** Hono + Hono JSX/SSR + Tailwind CSS 4 + 项目内 `tm-` 前缀 UI 基础层（设计令牌/基础组件；前台不用 daisyUI 大组件类，后台保留 daisyUI 自定义主题映射同一令牌）+ 原生 JavaScript + EasyMDE（仅写作台）+ PhotoSwipe（前台灯箱，首次点击图片时动态加载，首屏不加载）+ 浏览器端 Canvas 图片压缩（只存 WebP 双版本，零新增依赖）+ Cloudflare Workers / Workers Assets + D1 + R2。不引入 React/Vue/Next.js 与 shadcn/MUI/Ant Design 等重组件库，不依赖运行时 CDN 与网络字体：构建产物输出到 `public/dist/`（不提交仓库）并由 Workers Assets 分发。
 
 ## 一键部署（推荐）
 
@@ -12,7 +12,7 @@
 
 1. 把仓库克隆到你的 GitHub 账号；
 2. 引导你确认 Worker 名称、D1 数据库名、R2 Bucket 名；
-3. 提示你填写 `ADMIN_PASSWORD`（管理员登录密码，存为 Workers Secret）；
+3. 提示你填写管理员密码 Secret：优先 `ADMIN_PASSWORD_HASH`（密码的 SHA-256 哈希，格式 `sha256:<hex>`，生成方法见下文），或旧版明文 `ADMIN_PASSWORD`（过渡回退）；
 4. 自动开通 D1 与 R2 并绑定到 Worker（`wrangler.jsonc` 中的绑定不写账号相关的资源 ID，依赖 Cloudflare 的自动资源开通）；
 5. 构建并部署。Workers Builds 请将**构建命令**配置为 `npm run build`、**部署命令**配置为 `npm run deploy`（含再次构建、D1 迁移 `wrangler d1 migrations apply DB --remote` 与 `wrangler deploy`），确保 `public/dist/` 静态资源在部署前生成——构建产物不提交仓库，只靠构建命令生成。
 
@@ -27,7 +27,11 @@ npm install
 npx wrangler login
 
 # 1) 设置管理员密码 Secret（不要写进代码或提交到仓库）
-npx wrangler secret put ADMIN_PASSWORD
+#    优先哈希：先在本机生成 sha256:<hex>（把引号内换成你的密码，勿把密码留在 shell 历史里）
+printf %s 'your-long-password' | sha256sum   # macOS 用 shasum -a 256
+npx wrangler secret put ADMIN_PASSWORD_HASH    # 粘贴 sha256:<上一步的 64 位十六进制>
+#    过渡回退（旧版明文，二选一即可；两者都设置时哈希优先）：
+# npx wrangler secret put ADMIN_PASSWORD
 
 # 2) 一条命令完成：开通/绑定 D1+R2、执行迁移、部署
 npm run deploy
@@ -47,15 +51,18 @@ npm run deploy
 
 | 名称 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `ADMIN_PASSWORD` | Workers Secret | 是 | 唯一管理员的登录密码。D1 中不保存明文密码；会话令牌也只存哈希。 |
+| `ADMIN_PASSWORD_HASH` | Workers Secret | 二选一（优先） | 管理员密码的 SHA-256 哈希，格式 `sha256:<64 位十六进制>`。设置后优先于明文，比较为常量时间。 |
+| `ADMIN_PASSWORD` | Workers Secret | 二选一（过渡） | 旧版明文管理员密码；仅在未设置哈希时作为回退。迁移到哈希后可删除。 |
 | `SESSION_TTL_DAYS` | `wrangler.jsonc` vars | 否 | 登录会话有效期（天），默认 `30`。 |
-| `MAX_IMAGE_MB` | `wrangler.jsonc` vars | 否 | 单张原始图片上限（MB，浏览器压缩前校验），默认 `20`。 |
-| `MAX_DISPLAY_MB` | `wrangler.jsonc` vars | 否 | 处理后 display 版本上限（MB，服务端校验），默认 `12`。 |
-| `MAX_THUMB_MB` | `wrangler.jsonc` vars | 否 | 处理后 thumb 版本上限（MB，服务端校验），默认 `4`。 |
+| `MAX_IMAGE_MB` | `wrangler.jsonc` vars | 否 | 单张原始图片上限（MB，浏览器压缩前校验），默认 `10`。 |
+| `MAX_DISPLAY_MB` | `wrangler.jsonc` vars | 否 | 处理后 display 版本硬上限（MB，服务端校验），默认 `2`。 |
+| `MAX_THUMB_KB` | `wrangler.jsonc` vars | 否 | 处理后 thumb 版本硬上限（KB，服务端校验），默认 `300`。 |
 
 不需要会话签名密钥：会话使用 256 位随机令牌，D1 只保存其 SHA-256 哈希，退出登录即删除对应会话行。
 
-修改管理员密码：重新执行 `npx wrangler secret put ADMIN_PASSWORD` 后，已有会话仍然有效；如需强制所有设备下线，清空 `admin_sessions` 表即可（见下方备份/维护命令）。
+修改管理员密码：重新执行 `npx wrangler secret put ADMIN_PASSWORD_HASH`（或明文版）后，已有会话仍然有效；如需强制所有设备下线，清空 `admin_sessions` 表即可（见下方备份/维护命令）。
+
+**从明文迁移到哈希（推荐）：** 1) 本机生成 `sha256:<hex>`；2) `npx wrangler secret put ADMIN_PASSWORD_HASH` 写入；3) 用原密码登录验证成功；4) `npx wrangler secret delete ADMIN_PASSWORD` 删除明文。迁移期间两者可共存，哈希始终优先，现有登录与数据不受影响。
 
 ## 本地开发
 
@@ -73,19 +80,20 @@ npm run typecheck
 
 ## 功能与安全要点
 
-- **公开只读：** 首页单列动态时间线（约 640px、倒序、游标分页加载更多、图片懒加载、空状态）、`/post/:id` 详情（404、Open Graph、规范 URL）、按数量规则的图片网格（1/2/3/4/5–6/7–9/10–12 张）+ PhotoSwipe 灯箱（左右滑动/按钮切换、双指与双击缩放、下滑关闭、键盘、序号、关闭后焦点返回；灯箱尺寸优先读 D1 真实宽高，存量图前端读取兜底）。
+- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）左下叠头像（无头像首字占位）/站点名/简介，信息区展示动态数/图片数/最近更新/RSS 入口；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；`/post/:id` 详情（404、Open Graph、规范 URL）；图片网格规则 1 张单图原比例、2 张两列、3 张三列、4 张 2×2、5–12 张三列（1:1 裁切）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），支持滑动/缩放/键盘/序号/焦点返回。
 - **单管理员：** `/login` 密码登录（只读 Secret）、HttpOnly + Secure + SameSite=Lax Cookie、D1 只存令牌哈希、退出失效、未登录访问后台跳转登录页、写入 API 返回 401、登录失败限流（同一 IP 15 分钟内失败 5 次锁定）、写入请求 CSRF/来源校验。
-- **手机发布优先：** EasyMDE Markdown 编辑（精简文字工具栏、关闭 autosave 与自带图片上传、预览走服务端安全渲染 `/api/preview`）；相册多选（无 `capture`、最多 12 张）+ 拍照（`capture="environment"`）双入口合并列表、HEIC 按浏览器解码能力处理、选图后浏览器自动压缩（见下）、上传前预览、移除、拖拽 + ↑/↓ 排序、逐张压缩/上传分阶段进度/失败/重试、防重复提交、发布失败保留编辑内容、发布按钮底部固定并避开安全区。
-- **图片压缩与双版本存储（PRD V1.2 第 10 章，MVP）：** 选图后浏览器用原生 Canvas 自动压缩：display 最长边 ≤1920px WebP 质量 82% + thumb 最长边 480px WebP 质量 75%（不支持 WebP 编码时回退 JPEG 85%/80%），小图不放大，保留方向与透明背景，Canvas 重绘清除 EXIF/GPS；原始图片上限 20 MB、像素上限单边 12000px/总 6000 万，动画图只取首帧并提示。R2 只存 `moments/YYYY/MM/{image_id}/thumb.webp|display.webp` 两版，**不保存原图**；D1 保存双版本路径、格式、宽高与大小。首页加载 thumb（`loading="lazy"` + `srcset`/`sizes`），详情与 PhotoSwipe 用 display。
-- **一致性：** 双版本直接写入最终路径并登记 `pending_uploads`，发布时只写 D1 关联不移动对象；任一步失败都不发布引用缺失图片的动态，未引用暂存 24 小时后由每日 Cron 清理。删除动态/编辑移除图片时清理双对象（先删引用、后删对象并做引用检查防误删），R2 删除失败写入 `cleanup_tasks` 由 Cron 重试（退避 + 次数上限），Cron 另做孤立对象巡检（24 小时宽限期，不碰已发布图片）。
-- **存储统计：** 后台首页展示动态/图片总数与 thumb/display/存量/总占用（按 D1 元数据汇总），接口 `GET /api/admin/storage-stats` 仅管理员可访问。
+- **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存标题/正文/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）。
+- **图片管线（PRD V1.3 第 10 章）：** 逐张浏览器 Canvas 压缩，**只存 WebP**（取消 JPEG 回退；浏览器不支持 WebP 编码时阻止上传并提示，绝不回退原图）：display 最长边 ≤1920px、起始质量 0.82、目标 ≤1.5MB、降档下限 0.60、硬上限 2MB；thumb 最长边 640px、起始 0.75、目标 ≤150KB、下限 0.55、硬上限 300KB。原始单张 ≤10MB、≤50MP、单边 ≤12000px；单次原始总 ≤60MB/总像素 ≤300MP/压缩后总 ≤20MB。小图不放大，保留方向与透明，清除 EXIF/GPS；HEIC/AVIF 按浏览器解码探测，GIF/动画取首帧并提示，损坏文件拦截。R2 只存 `moments/YYYY/MM/{image_id}/thumb.webp|display.webp`，**不保存原图**；首页用 thumb，详情/灯箱用 display。封面（≤300KB）与头像（方形 ≤30KB）走同一管线，后台可上传/替换/移除，存 `site/cover|avatar/` 独立路径，替换先写新引用再清理旧对象。
+- **幂等与媒体状态机：** 上传与发布分离——逐张上传带客户端 UUID 幂等键（+指纹校验，服务端唯一约束，重复提交返回同一 media，同键异内容 409），发布只提交有序 `media_id` 列表 + `Idempotency-Key`（重复返回同一动态）。媒体状态落库 `pending → ready → deleting → deleted/failed` 并校验转移；删除动态先软隐藏（`deleted_at`，前台立即不可见）再异步清 R2，编辑移除/失败清理/孤儿巡检（Cron，含 `site/` 命名空间，24 小时宽限）统一走引用检查防误删，`failed` 自动重试。未引用暂存保留 7 天（覆盖本地暂存恢复窗口）后清理。
+- **RSS：** `GET /feed.xml` 最近 20 篇可见动态（摘要 + 详情链接 + 首图 thumb，XML 转义、正确 Content-Type 与缓存，不含管理信息），首页信息区与页脚有订阅入口，页面含 autodiscovery。
+- **存储统计：** 后台展示动态/图片总数与 thumb/display/存量/封面/头像/总占用及暂存/删除中/失败计数（按 D1 元数据汇总），接口 `GET /api/admin/storage-stats` 仅管理员可访问。
 - **Markdown 安全：** 受限渲染器只生成白名单标签，原始 HTML 一律转义为文本，链接协议仅允许 `http/https/mailto` 与站内相对路径，`javascript:` 等危险协议降级为纯文本，Markdown 图片仅允许引用本站 `/media/:id`。
-- **图片校验：** 服务端对双版本分别校验 magic bytes、声明 MIME/扩展名一致性，并解析 WebP/JPEG/PNG 头部宽高（不全量解码、不引入 Sharp）：display 最长边 ≤1920px、thumb ≤480px、比例一致、大小上限，拒绝 SVG/可执行/非图片；任一版本失败整图失败并清理已写入对象。Worker 代理访问（`/media/:id/thumb`、`/media/:id/display`，旧 `/media/:id` 兼容），长期缓存 + ETag，浏览器永不接触 R2 凭证。
+- **图片校验与安全头：** 服务端独立校验 WebP 头/宽高/总像素/大小与比例（不全量解码、不引入 Sharp），拒绝 SVG/伪装文件/JPEG/PNG 存储格式；任一版本失败整图失败并清理已写入对象。Worker 代理（`/media/:id/thumb|display`、旧 `/media/:id` 兼容存量单版本、`/site/cover|avatar`）带正确 Content-Type + `nosniff` + 长期缓存/ETag，仅 `ready` 媒体公开。Markdown 白名单 + URL 协议白名单 + 外链 `rel="noopener noreferrer"`；全站 CSP（脚本仅同源，不阻断 EasyMDE/PhotoSwipe/内联 JSON）与安全响应头；Cookie SameSite、CSRF/Origin 校验、登录限速保持。
 - **明确不做（PRD 第 19 节）：** 注册、多用户、关注、点赞、评论、转发、私信、通知、草稿、定时发布、标签分类推荐、全文搜索、复杂统计（基础存储统计除外）、第三方登录、富文本、第三方图床、原图保存/下载、服务端多尺寸衍生、动画保留。
 
 ### 数据表
 
-PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外加三张为满足 PRD 安全与一致性要求（非新产品功能）的支撑表：`login_attempts`（登录限流）、`pending_uploads`（上传暂存与孤立文件补偿）、`cleanup_tasks`（R2 删除失败重试）。迁移文件：`migrations/0001_init.sql`、`migrations/0002_media_dual_version.sql`（V1.2：`media`/`pending_uploads` 新增双版本可空列，**只加列不改存量行与存量 R2 对象**；存量单版本图片回退旧 `r2_key` 正常展示/编辑/删除，可选浏览器端再压缩回填、非强制）。
+PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外加三张为满足 PRD 安全与一致性要求（非新产品功能）的支撑表：`login_attempts`（登录限流）、`pending_uploads`（上传暂存与孤立文件补偿）、`cleanup_tasks`（R2 删除失败重试）。迁移文件：`migrations/0001_init.sql`、`migrations/0002_media_dual_version.sql`（V1.2 双版本可空列）、`migrations/0003_media_status_idempotency.sql`（V1.3：`posts.deleted_at` 软删除与发布幂等键、`media`/`pending_uploads` 状态与上传幂等键列（存量回填 `ready`）、清理任务扩展列、站点时区设置；**只加列/索引，不改存量行与存量 R2 对象**，V1.2 双版本与更早单版本图片均兼容展示/编辑/删除）。封面/头像引用存 `site_settings` 的 `cover_media`/`avatar_media` JSON。
 
 ### API（PRD 第 11 节）
 
@@ -97,14 +105,16 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/auth/logout` | POST | 管理员 | 退出登录 |
 | `/api/auth/me` | GET | 管理员 | 检查会话 |
 | `/api/posts` | GET | 公开 | 动态列表（`?cursor=&limit=` 游标分页） |
-| `/api/posts` | POST | 管理员 | 创建并立即发布（`media: [{type:"pending", id}]`） |
+| `/api/posts` | POST | 管理员 | 创建并立即发布（`media_ids` 有序列表 + `Idempotency-Key`，重复返回同一动态） |
 | `/api/posts/:id` | GET | 公开 | 动态详情 |
-| `/api/posts/:id` | PUT | 管理员 | 编辑（`media` 混合 `existing`/`pending` 并按数组顺序排序） |
-| `/api/posts/:id` | DELETE | 管理员 | 删除动态并清理图片 |
-| `/api/upload` | POST | 管理员 | 上传单张图片双版本（multipart `display`+`thumb`+宽高/格式元数据），服务端校验后登记暂存，返回 pending id 与双版本元数据 |
-| `/api/admin/storage-stats` | GET | 管理员 | 基础存储统计（图片数量、thumb/display/存量/总占用、待清理任务数） |
+| `/api/posts/:id` | PUT | 管理员 | 编辑（`media_ids` 混合已有/新上传并按数组顺序排序；移除的图片转 `deleting` 异步清理） |
+| `/api/posts/:id` | DELETE | 管理员 | 删除动态（先软隐藏立即不可见，图片异步清理；重复删除幂等） |
+| `/api/upload` | POST | 管理员 | 逐张上传 WebP 双版本（multipart `display`+`thumb`+元数据+`idempotency_key`/`fingerprint`），返回 `ready` media id；重复键返回同一 media |
+| `/api/admin/storage-stats` | GET | 管理员 | 存储统计（含封面/头像、暂存/删除中/失败计数） |
 | `/api/media/:id` | DELETE | 管理员 | 删除单张图片 |
-| `/api/settings` | GET / PUT | 公开 / 管理员 | 网站名称与简介 |
+| `/api/settings` | GET / PUT | 公开 / 管理员 | 网站名称、简介、时区与封面/头像 URL |
+| `/api/settings/cover`、`/api/settings/avatar` | POST / DELETE | 管理员 | 上传/替换/移除封面与头像（单张 WebP，服务端校验大小/尺寸） |
+| `/feed.xml` | GET | 公开 | RSS 2.0 最近 20 篇 |
 | `/api/preview` | POST | 管理员 | 编辑器 Markdown 预览（与公开页同一渲染器） |
 | `/api/cleanup` | POST | 管理员 | 手动触发过期会话/暂存/待清理任务处理 |
 
@@ -134,7 +144,7 @@ npx wrangler d1 execute tiny-moments-db --remote --command "DELETE FROM admin_se
 npx wrangler d1 execute tiny-moments-db --remote --command "SELECT * FROM cleanup_tasks"
 ```
 
-每日 Cron（`wrangler.jsonc` 的 `triggers.crons`）会自动清理过期会话、超过 24 小时的暂存上传（双对象），重试 `cleanup_tasks`，并巡检无引用的孤立对象（24 小时宽限期）。
+每日 Cron（`wrangler.jsonc` 的 `triggers.crons`）会自动清理过期会话与超过 7 天的暂存上传、处理 `deleting`/`failed` 媒体、重试 `cleanup_tasks`（退避 + 次数上限），并巡检 `moments/` 与 `site/` 下无引用的孤立对象（24 小时宽限期，引用检查防误删）。
 
 ## 验收清单（PRD 第 18 节）
 
@@ -142,13 +152,13 @@ npx wrangler d1 execute tiny-moments-db --remote --command "SELECT * FROM cleanu
 - [ ] Markdown 渲染正确，粘贴 `<script>` / `javascript:` 链接不会执行
 - [ ] 详情 URL 可直接打开与分享，删除后返回 404
 - [ ] 手机相册可多选（≤12 张），预览/排序/移除/进度/重试正常；拍照入口可用，两者合并受 12 张上限约束
-- [ ] PhotoSwipe 灯箱滑动/缩放/键盘/序号正常；EasyMDE 编辑与服务端预览正常，刷新不恢复未发布内容（无 autosave 草稿）
+- [ ] PhotoSwipe 灯箱滑动/缩放/键盘/序号正常（首屏不加载、首次点击动态加载）；写作台分栏/tab 预览与本地暂存恢复正常
 - [ ] 页面无运行时 CDN/网络字体请求；前台不加载 EasyMDE、后台不加载 PhotoSwipe；`/dist/*` 静态资源 200 且带长期缓存
 - [ ] 未登录访问 `/admin` 跳转登录页，未登录调用写入 API 返回 401
 - [ ] 登录、发布、编辑、删除（二次确认）、退出后会话失效
 - [ ] 图片在 R2、元数据在 D1，删除动态后图片被清理
-- [ ] （V1.2）大图选图后自动生成 thumb/display 双版本且不存原图，EXIF/GPS 已清除、方向正确；首页请求 thumb、详情/灯箱请求 display；后台存储统计与实际一致；存量图片迁移后正常展示
-- [ ] `workers.dev` 地址可访问，`ADMIN_PASSWORD` Secret 已设置
+- [ ] （V1.3）封面/头像上传替换移除正常，首页封面/信息区/日期分组正常，375px 无横向滚动、图片加载无明显 CLS；逐张上传进度/重试、拖拽粘贴、重复提交不重复发布；删除先隐藏后清理；RSS 可订阅；存量图片（含 V1.2 双版本）迁移后正常展示
+- [ ] `workers.dev` 地址可访问，`ADMIN_PASSWORD_HASH`（或过渡明文）Secret 已设置
 - [ ] 已按上文做过一次 D1 导出备份
 
 ## 项目结构
@@ -161,9 +171,9 @@ tiny-moments/
 │   ├── routes/
 │   │   ├── pages.tsx         # 首页/详情/登录/后台/编辑器/图片代理（Hono JSX）
 │   │   └── api.ts            # PRD 第 11 节 API + 上传/预览/清理
-│   ├── components/           # Hono JSX 组件：layout / post-card / image-grid / admin-shell
-│   ├── styles/app.css        # Tailwind CSS 4 入口：daisyUI 主题 + Markdown/编辑器样式
-│   ├── client/               # 浏览器端入口（esbuild 按页打包）：app / lightbox / editor / admin / login + image-compress.ts 压缩模块
+│   ├── components/           # Hono JSX 组件：layout / cover-profile / post-card / image-grid / admin-shell
+│   ├── styles/app.css        # Tailwind CSS 4 入口：tm- 设计令牌/基础组件 + daisyUI 自定义主题（后台）
+│   ├── client/               # 浏览器端入口（esbuild 按页打包）：app / lightbox（动态加载）/ editor / admin / login + image-compress / local-draft
 │   ├── generated/assets.ts   # 构建生成的哈希静态资源清单（勿手改）
 │   ├── middleware/auth.ts    # 会话校验、CSRF/来源校验、Cookie
 │   ├── services/store.ts     # 查询、分页、序列化、R2 清理补偿
@@ -172,12 +182,13 @@ tiny-moments/
 ├── public/
 │   ├── _headers              # /dist/* 长期缓存（哈希文件名）
 │   └── dist/                 # 构建产物，不提交仓库，Workers Assets 分发
-├── migrations/                  # 0001_init.sql + 0002_media_dual_version.sql（双版本可空列）
+├── migrations/                  # 0001_init + 0002 双版本列 + 0003 状态机/幂等/软删除（只加列/索引）
 ├── tests/                    # vitest 单元测试
 ├── docs/
 │   ├── PRD.md                # V1.0 原件（保留备查）
 │   ├── PRD-v1.1.md           # V1.1（历史备查）
-│   └── PRD-v1.2.md           # V1.2 正式标准
+│   ├── PRD-v1.2.md           # V1.2（历史备查）
+│   └── PRD-v1.3.md           # V1.3 正式标准
 ├── wrangler.jsonc            # Workers + Assets(public/) + D1 + R2 绑定
 ├── package.json
 └── package-lock.json

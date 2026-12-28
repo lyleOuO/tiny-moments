@@ -1,8 +1,19 @@
 import { Hono } from "hono";
 import { fail, ok, type AppContext } from "../lib/http";
-import { dualVersionKey, validateDualImage } from "../lib/images";
+import {
+  dualVersionKey,
+  siteAssetKey,
+  validateDualImage,
+  validateSiteAsset,
+} from "../lib/images";
 import { renderMarkdown } from "../lib/markdown";
-import { decodeCursor, newId, newSessionToken, sha256Hex, timingSafeEqual } from "../lib/util";
+import {
+  decodeCursor,
+  newId,
+  newSessionToken,
+  sha256Hex,
+  verifyAdminPassword,
+} from "../lib/util";
 import {
   clearedSessionCookie,
   csrfGuard,
@@ -17,8 +28,11 @@ import {
   getSettings,
   getStorageStats,
   listPosts,
+  markMediaDeleting,
   runCleanup,
   serializePost,
+  setSetting,
+  transitionMedia,
 } from "../services/store";
 import {
   MAX_CONTENT_LENGTH,
@@ -31,6 +45,8 @@ import {
   type Env,
   type MediaRow,
   type PendingUploadRow,
+  type PostRow,
+  type SiteAsset,
 } from "../types";
 
 export const api = new Hono<{ Bindings: Env }>();
@@ -45,33 +61,38 @@ async function readJson(c: AppContext): Promise<Record<string, unknown> | null> 
   }
 }
 
-interface MediaRef {
-  type: "existing" | "pending";
-  id: string;
-}
-
-function parseMediaRefs(value: unknown): MediaRef[] | null {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > MAX_IMAGES_PER_POST) return null;
-  const refs: MediaRef[] = [];
-  const seen = new Set<string>();
-  for (const item of value) {
-    if (!item || typeof item !== "object") return null;
-    const { type, id } = item as { type?: unknown; id?: unknown };
-    if ((type !== "existing" && type !== "pending") || typeof id !== "string" || !id) return null;
-    const key = `${type}:${id}`;
-    if (seen.has(key)) return null;
-    seen.add(key);
-    refs.push({ type, id });
-  }
-  return refs;
-}
-
-function validatePostInput(body: Record<string, unknown> | null): {
+interface PostInput {
   title: string | null;
   content: string;
-  media: MediaRef[];
-} | { error: string } {
+  mediaIds: string[];
+  idempotencyKey: string | null;
+}
+
+function parseMediaIds(body: Record<string, unknown>): string[] | null {
+  // v1.3 contract: media_ids ordered list. Legacy {media:[{type,id}]} is
+  // still accepted so a cached old editor page keeps working after deploy.
+  let ids: unknown[] | null = null;
+  if (Array.isArray(body.media_ids)) ids = body.media_ids;
+  else if (Array.isArray(body.media)) {
+    ids = body.media.map((item) =>
+      item && typeof item === "object" ? (item as { id?: unknown }).id : null,
+    );
+  } else if (body.media_ids === undefined && body.media === undefined) ids = [];
+  if (!ids || ids.length > MAX_IMAGES_PER_POST) return null;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string" || !id || seen.has(id)) return null;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function validatePostInput(
+  c: AppContext,
+  body: Record<string, unknown> | null,
+): PostInput | { error: string } {
   if (!body) return { error: "请求内容不是有效的 JSON。" };
   const titleRaw = body.title;
   const contentRaw = body.content;
@@ -83,40 +104,70 @@ function validatePostInput(body: Record<string, unknown> | null): {
   const content = contentRaw.trim();
   if (title && title.length > MAX_TITLE_LENGTH) return { error: `标题不能超过 ${MAX_TITLE_LENGTH} 字。` };
   if (content.length > MAX_CONTENT_LENGTH) return { error: `正文不能超过 ${MAX_CONTENT_LENGTH} 字。` };
-  const media = parseMediaRefs(body.media);
-  if (!media) return { error: `图片列表不正确，或超过了每篇 ${MAX_IMAGES_PER_POST} 张的上限。` };
-  if (!content && media.length === 0) return { error: "正文和图片不能同时为空。" };
-  return { title, content, media };
+  const mediaIds = parseMediaIds(body);
+  if (!mediaIds) return { error: `图片列表不正确，或超过了每篇 ${MAX_IMAGES_PER_POST} 张的上限。` };
+  if (!content && mediaIds.length === 0) return { error: "正文和图片不能同时为空。" };
+  const keyRaw = c.req.header("idempotency-key") ?? body.idempotency_key;
+  const idempotencyKey =
+    typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128 ? keyRaw.trim() : null;
+  return { title, content, mediaIds, idempotencyKey };
 }
 
-async function loadPending(
-  env: Env,
-  refs: MediaRef[],
-): Promise<Map<string, PendingUploadRow> | null> {
-  const ids = refs.filter((r) => r.type === "pending").map((r) => r.id);
-  const map = new Map<string, PendingUploadRow>();
-  if (ids.length === 0) return map;
-  const rows = await env.DB.prepare(
-    `SELECT * FROM pending_uploads WHERE id IN (${ids.map(() => "?").join(",")})`,
-  )
-    .bind(...ids)
-    .all<PendingUploadRow>();
-  for (const row of rows.results) map.set(row.id, row);
-  const now = Date.now();
-  for (const id of ids) {
-    const row = map.get(id);
-    if (!row || row.expires_at <= now) return null;
-  }
-  return map;
+async function requestHash(input: PostInput): Promise<string> {
+  return sha256Hex(
+    JSON.stringify({ title: input.title, content: input.content, media_ids: input.mediaIds }),
+  );
 }
 
 /**
- * Build the media INSERT for a staged dual-version upload (PRD 10.2/11).
- * Objects already live at their final moments/YYYY/MM/{image_id}/ paths, so
- * publishing only writes D1 rows — no object move, no extra failure surface.
- * The display version is mirrored into r2_key/mime_type/file_size to keep
- * the original NOT NULL columns satisfied.
+ * Resolve publish media references (media/publish separation, PRD 5.5):
+ * each id must be a ready staging upload, or (when editing) ready media
+ * already attached to this post. Anything else is rejected.
  */
+async function resolvePublishMedia(
+  env: Env,
+  mediaIds: string[],
+  editingPostId: string | null,
+): Promise<
+  | { pending: Map<string, PendingUploadRow>; existing: Map<string, MediaRow> }
+  | { error: string }
+> {
+  const pending = new Map<string, PendingUploadRow>();
+  const existing = new Map<string, MediaRow>();
+  if (mediaIds.length === 0) return { pending, existing };
+  const placeholders = mediaIds.map(() => "?").join(",");
+  const [pendingRows, mediaRows] = await Promise.all([
+    env.DB.prepare(`SELECT * FROM pending_uploads WHERE id IN (${placeholders})`)
+      .bind(...mediaIds)
+      .all<PendingUploadRow>(),
+    env.DB.prepare(`SELECT * FROM media WHERE id IN (${placeholders})`)
+      .bind(...mediaIds)
+      .all<MediaRow>(),
+  ]);
+  for (const row of pendingRows.results) pending.set(row.id, row);
+  for (const row of mediaRows.results) existing.set(row.id, row);
+  const now = Date.now();
+  for (const id of mediaIds) {
+    const staged = pending.get(id);
+    if (staged) {
+      if (staged.status !== "ready" || staged.expires_at <= now) {
+        return { error: "有图片尚未就绪或上传已失效，请重新上传后再发布。" };
+      }
+      continue;
+    }
+    const attached = existing.get(id);
+    if (attached) {
+      if (!editingPostId || attached.post_id !== editingPostId) {
+        return { error: "引用的图片已被其它动态使用，不能重复引用。" };
+      }
+      if (attached.status !== "ready") return { error: "有图片状态异常，请移除后重试。" };
+      continue;
+    }
+    return { error: "引用的图片不存在或已失效，请重新上传后再发布。" };
+  }
+  return { pending, existing };
+}
+
 function pendingMediaInsert(
   env: Env,
   postId: string,
@@ -127,8 +178,9 @@ function pendingMediaInsert(
   return env.DB.prepare(
     `INSERT INTO media (id, post_id, r2_key, mime_type, file_size, sort_order, created_at,
                         thumb_key, display_key, format, width, height,
-                        thumb_width, thumb_height, display_size, thumb_size)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        thumb_width, thumb_height, display_size, thumb_size,
+                        status, upload_idempotency_key, upload_fingerprint, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
   ).bind(
     pending.id,
     postId,
@@ -146,6 +198,9 @@ function pendingMediaInsert(
     pending.thumb_height,
     pending.display_size,
     pending.thumb_size,
+    pending.upload_idempotency_key,
+    pending.upload_fingerprint,
+    now,
   );
 }
 
@@ -155,9 +210,6 @@ api.post("/auth/login", async (c) => {
   const body = await readJson(c);
   const password = typeof body?.password === "string" ? body.password : "";
   if (!password) return fail(c, 400, "invalid_input", "请输入密码。");
-  if (!c.env.ADMIN_PASSWORD) {
-    return fail(c, 503, "not_configured", "管理员密码尚未配置（ADMIN_PASSWORD Secret）。");
-  }
 
   const ip = c.req.header("cf-connecting-ip") ?? "unknown";
   const ipHash = await sha256Hex(ip);
@@ -171,7 +223,17 @@ api.post("/auth/login", async (c) => {
     return fail(c, 429, "rate_limited", "登录失败次数过多，请 15 分钟后再试。");
   }
 
-  const matches = await timingSafeEqual(password, c.env.ADMIN_PASSWORD);
+  const check = await verifyAdminPassword(password, c.env);
+  if (!check.ok && check.reason === "not_configured") {
+    return fail(c, 503, "not_configured", "管理员密码尚未配置（ADMIN_PASSWORD_HASH Secret）。");
+  }
+  if (!check.ok && check.reason === "bad_hash_config") {
+    return fail(c, 503, "not_configured", "管理员密码哈希配置格式不正确（应为 sha256:<hex>）。");
+  }
+  const matches = check.ok;
+  if (check.ok && check.via === "plain") {
+    console.warn("Admin login via legacy ADMIN_PASSWORD; migrate to ADMIN_PASSWORD_HASH.");
+  }
   await c.env.DB.prepare(
     "INSERT INTO login_attempts (ip_hash, attempted_at, success) VALUES (?, ?, ?)",
   )
@@ -225,22 +287,40 @@ api.get("/posts/:id", async (c) => {
 });
 
 api.post("/posts", requireAdminApi, async (c) => {
-  const input = validatePostInput(await readJson(c));
+  const input = validatePostInput(c, await readJson(c));
   if ("error" in input) return fail(c, 400, "invalid_input", input.error);
-  if (input.media.some((r) => r.type === "existing")) {
-    return fail(c, 400, "invalid_input", "新建动态不能引用已有图片。");
+  const hash = await requestHash(input);
+
+  // Publish idempotency: same key + same body returns the same post.
+  if (input.idempotencyKey) {
+    const existing = await c.env.DB.prepare(
+      "SELECT * FROM posts WHERE publish_idempotency_key = ?",
+    )
+      .bind(input.idempotencyKey)
+      .first<PostRow>();
+    if (existing) {
+      if (existing.publish_request_hash && existing.publish_request_hash !== hash) {
+        return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
+      }
+      const post = await getPost(c.env, existing.id);
+      if (post) return ok(c, serializePost(post), 201);
+      return ok(c, { id: existing.id, url: `/post/${existing.id}`, deleted: true }, 201);
+    }
   }
-  const pending = await loadPending(c.env, input.media);
-  if (!pending) return fail(c, 400, "upload_expired", "有图片上传已失效，请重新上传后再发布。");
+
+  const resolved = await resolvePublishMedia(c.env, input.mediaIds, null);
+  if ("error" in resolved) return fail(c, 400, "upload_expired", resolved.error);
 
   const postId = newId();
   const now = Date.now();
   const statements = [
     c.env.DB.prepare(
-      "INSERT INTO posts (id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(postId, input.title, input.content, now, now),
-    ...input.media.flatMap((ref, index) => {
-      const row = pending.get(ref.id)!;
+      `INSERT INTO posts (id, title, content, created_at, updated_at,
+                          publish_idempotency_key, publish_request_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(postId, input.title, input.content, now, now, input.idempotencyKey, hash),
+    ...input.mediaIds.flatMap((id, index) => {
+      const row = resolved.pending.get(id)!;
       return [
         pendingMediaInsert(c.env, postId, row, index, now),
         c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id),
@@ -250,8 +330,21 @@ api.post("/posts", requireAdminApi, async (c) => {
   try {
     await c.env.DB.batch(statements);
   } catch (error) {
-    // Batch is atomic: pending registrations survive, so the admin can
-    // simply retry publishing without re-uploading (PRD 5.5).
+    // Unique idempotency key race: return the winner's post.
+    if (input.idempotencyKey) {
+      const winner = await c.env.DB.prepare(
+        "SELECT * FROM posts WHERE publish_idempotency_key = ?",
+      )
+        .bind(input.idempotencyKey)
+        .first<PostRow>();
+      if (winner) {
+        if (winner.publish_request_hash && winner.publish_request_hash !== hash) {
+          return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
+        }
+        const post = await getPost(c.env, winner.id);
+        if (post) return ok(c, serializePost(post), 201);
+      }
+    }
     console.error("Failed to create post", { error: String(error) });
     return fail(c, 500, "db_error", "发布失败，内容未保存，请重试。");
   }
@@ -263,19 +356,13 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
   const postId = c.req.param("id");
   const existing = await getPost(c.env, postId);
   if (!existing) return fail(c, 404, "not_found", "动态不存在。");
-  const input = validatePostInput(await readJson(c));
+  const input = validatePostInput(c, await readJson(c));
   if ("error" in input) return fail(c, 400, "invalid_input", input.error);
 
-  const existingById = new Map(existing.media.map((m) => [m.id, m]));
-  for (const ref of input.media) {
-    if (ref.type === "existing" && !existingById.has(ref.id)) {
-      return fail(c, 400, "invalid_input", "引用的图片不属于这篇动态。");
-    }
-  }
-  const pending = await loadPending(c.env, input.media);
-  if (!pending) return fail(c, 400, "upload_expired", "有图片上传已失效，请重新上传后再保存。");
+  const resolved = await resolvePublishMedia(c.env, input.mediaIds, postId);
+  if ("error" in resolved) return fail(c, 400, "upload_expired", resolved.error);
 
-  const keptIds = new Set(input.media.filter((r) => r.type === "existing").map((r) => r.id));
+  const keptIds = new Set(input.mediaIds);
   const removed = existing.media.filter((m) => !keptIds.has(m.id));
   const now = Date.now();
   const statements = [
@@ -285,14 +372,23 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
       now,
       postId,
     ),
-    ...removed.map((m) => c.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(m.id)),
-    ...input.media.flatMap((ref, index) => {
-      if (ref.type === "existing") {
+    // Removed media hide immediately via status; R2 cleanup is async (10.7).
+    ...removed.map((m) =>
+      c.env.DB.prepare(
+        "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ? AND status = 'ready'",
+      ).bind(now, m.id),
+    ),
+    ...input.mediaIds.flatMap((id, index) => {
+      if (resolved.existing.has(id)) {
         return [
-          c.env.DB.prepare("UPDATE media SET sort_order = ? WHERE id = ?").bind(index, ref.id),
+          c.env.DB.prepare("UPDATE media SET sort_order = ?, updated_at = ? WHERE id = ?").bind(
+            index,
+            now,
+            id,
+          ),
         ];
       }
-      const row = pending.get(ref.id)!;
+      const row = resolved.pending.get(id)!;
       return [
         pendingMediaInsert(c.env, postId, row, index, now),
         c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id),
@@ -305,29 +401,71 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
     console.error("Failed to update post", { error: String(error) });
     return fail(c, 500, "db_error", "保存失败，修改未生效，请重试。");
   }
-  // References are gone; now clean both objects of removed images (10.7).
-  for (const m of removed) await deleteMediaObjects(c.env, m, "image removed from post");
   const post = await getPost(c.env, postId);
   return ok(c, serializePost(post!));
 });
 
 api.delete("/posts/:id", requireAdminApi, async (c) => {
-  const post = await getPost(c.env, c.req.param("id"));
+  const postId = c.req.param("id");
+  const post = await c.env.DB.prepare("SELECT * FROM posts WHERE id = ?")
+    .bind(postId)
+    .first<PostRow>();
   if (!post) return fail(c, 404, "not_found", "动态不存在。");
-  await c.env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(post.id).run();
-  for (const m of post.media) await deleteMediaObjects(c.env, m, "post deleted");
+  if (post.deleted_at) return ok(c, { deleted: true, id: post.id }); // idempotent
+  const now = Date.now();
+  const media = await c.env.DB.prepare(
+    "SELECT id FROM media WHERE post_id = ? AND status IN ('pending', 'ready', 'failed')",
+  )
+    .bind(postId)
+    .all<{ id: string }>();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(
+      now,
+      now,
+      postId,
+    ),
+    ...media.results.map((m) =>
+      c.env.DB.prepare(
+        "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ?",
+      ).bind(now, m.id),
+    ),
+  ]);
+  // Hidden immediately; R2 objects are removed by the maintenance pass.
   return ok(c, { deleted: true, id: post.id });
 });
 
 // ---------------------------------------------------------------- media
 
+function uploadResult(row: {
+  id: string;
+  format: string | null;
+  width: number | null;
+  height: number | null;
+  thumb_width: number | null;
+  thumb_height: number | null;
+  display_size: number | null;
+  thumb_size: number | null;
+  status: string;
+}) {
+  return {
+    id: row.id,
+    status: row.status,
+    format: row.format,
+    width: row.width,
+    height: row.height,
+    thumb_width: row.thumb_width,
+    thumb_height: row.thumb_height,
+    display_size: row.display_size,
+    thumb_size: row.thumb_size,
+  };
+}
+
 /**
- * Dual-version upload (PRD 10.2/10.9/11): one image per request, submitted
- * as display + thumb files plus reported metadata. The server re-validates
- * magic bytes, header dimensions, sizes and ratio consistency; any failure
- * rejects the whole image and cleans up whichever object was written.
- * Objects land directly at moments/YYYY/MM/{image_id}/thumb|display.ext and
- * are registered as pending until publish references them.
+ * Per-image upload (PRD v1.3 10.2/10.9/11): display + thumb WebP pair plus
+ * metadata and an upload idempotency key. Server re-validates WebP magic
+ * bytes, header dimensions, hard size caps and ratio; any failure rejects
+ * the whole image and cleans up whichever object was written. The media
+ * lands in staging (pending -> ready) until publish references its id.
  */
 api.post("/upload", requireAdminApi, async (c) => {
   const displayLimit = maxDisplayBytes(c.env);
@@ -363,11 +501,58 @@ api.post("/upload", requireAdminApi, async (c) => {
   if (Object.values(declared).some((v) => v === -1)) {
     return fail(c, 400, "invalid_input", "图片元数据格式不正确。");
   }
+  const keyRaw = c.req.header("idempotency-key") ?? form.get("idempotency_key");
+  const idempotencyKey =
+    typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128
+      ? keyRaw.trim()
+      : newId();
+  const fingerprintRaw = form.get("fingerprint");
+  const declaredFingerprint =
+    typeof fingerprintRaw === "string" && /^[0-9a-fA-F]{64}$/.test(fingerprintRaw)
+      ? fingerprintRaw.toLowerCase()
+      : null;
 
   const [displayBytes, thumbBytes] = await Promise.all([
     displayFile.arrayBuffer().then((b) => new Uint8Array(b)),
     thumbFile.arrayBuffer().then((b) => new Uint8Array(b)),
   ]);
+  // Fingerprint over the display bytes: same key + different content = 409.
+  const fingerprint = await sha256Hex(
+    Array.from(displayBytes.slice(0, 65536), (b) => String.fromCharCode(b)).join("") +
+      `:${displayBytes.byteLength}:${thumbBytes.byteLength}`,
+  );
+  if (declaredFingerprint) {
+    // Client fingerprint is over the full display file; verify when present
+    // by recomputing over the whole buffer (bounded by the 2 MB hard cap).
+    const full = await crypto.subtle.digest("SHA-256", displayBytes);
+    const fullHex = [...new Uint8Array(full)]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    if (fullHex !== declaredFingerprint) {
+      return fail(c, 400, "fingerprint_mismatch", "图片指纹校验失败，请重试。");
+    }
+  }
+
+  // Idempotent replay: same key already staged or attached.
+  const [stagedExisting, attachedExisting] = await Promise.all([
+    c.env.DB.prepare("SELECT * FROM pending_uploads WHERE upload_idempotency_key = ?")
+      .bind(idempotencyKey)
+      .first<PendingUploadRow>(),
+    c.env.DB.prepare("SELECT * FROM media WHERE upload_idempotency_key = ?")
+      .bind(idempotencyKey)
+      .first<MediaRow>(),
+  ]);
+  const prior = stagedExisting ?? attachedExisting;
+  if (prior) {
+    if (prior.upload_fingerprint && prior.upload_fingerprint !== fingerprint) {
+      return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的图片内容。");
+    }
+    if (prior.status === "deleting" || prior.status === "deleted" || prior.status === "failed") {
+      return fail(c, 409, "media_gone", "该图片已被删除，请重新选择上传。");
+    }
+    return ok(c, uploadResult(prior), 201);
+  }
+
   const validation = validateDualImage(
     { bytes: displayBytes, declaredMime: displayFile.type, fileName: displayFile.name },
     { bytes: thumbBytes, declaredMime: thumbFile.type, fileName: thumbFile.name },
@@ -378,35 +563,35 @@ api.post("/upload", requireAdminApi, async (c) => {
     return fail(c, validation.status, validation.code, validation.message);
   }
   const { format, display, thumb } = validation.image;
-  const extension = display.detected.extension;
   const imageId = newId();
   const nowDate = new Date();
-  const displayKey = dualVersionKey(nowDate, imageId, "display", extension);
-  const thumbKey = dualVersionKey(nowDate, imageId, "thumb", extension);
+  const displayKey = dualVersionKey(nowDate, imageId, "display", "webp");
+  const thumbKey = dualVersionKey(nowDate, imageId, "thumb", "webp");
   const now = Date.now();
   const written: string[] = [];
   try {
     await c.env.MEDIA.put(displayKey, displayBytes, {
-      httpMetadata: { contentType: display.detected.mimeType },
+      httpMetadata: { contentType: "image/webp" },
     });
     written.push(displayKey);
     await c.env.MEDIA.put(thumbKey, thumbBytes, {
-      httpMetadata: { contentType: thumb.detected.mimeType },
+      httpMetadata: { contentType: "image/webp" },
     });
     written.push(thumbKey);
     await c.env.DB.prepare(
       `INSERT INTO pending_uploads (id, r2_key, mime_type, file_size, created_at, expires_at,
                                     thumb_key, display_key, format, width, height,
-                                    thumb_width, thumb_height, display_size, thumb_size)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                    thumb_width, thumb_height, display_size, thumb_size,
+                                    status, upload_idempotency_key, upload_fingerprint, updated_at)
+       VALUES (?, ?, 'image/webp', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?)`,
     )
       .bind(
         imageId,
         displayKey,
-        display.detected.mimeType,
         display.size,
         now,
-        now + 24 * 60 * 60 * 1000,
+        // 7 days: covers local-draft restore window (PRD 5.3/10.7).
+        now + 7 * 24 * 60 * 60 * 1000,
         thumbKey,
         displayKey,
         format,
@@ -416,17 +601,33 @@ api.post("/upload", requireAdminApi, async (c) => {
         thumb.height,
         display.size,
         thumb.size,
+        idempotencyKey,
+        fingerprint,
+        now,
       )
       .run();
   } catch (error) {
-    console.error("Upload failed", { error: String(error) });
     for (const key of written) await deleteR2OrQueue(c.env, key, "upload rollback");
+    // Unique-key race: another request with the same key won.
+    const winner = await c.env.DB.prepare(
+      "SELECT * FROM pending_uploads WHERE upload_idempotency_key = ?",
+    )
+      .bind(idempotencyKey)
+      .first<PendingUploadRow>();
+    if (winner) {
+      if (winner.upload_fingerprint && winner.upload_fingerprint !== fingerprint) {
+        return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的图片内容。");
+      }
+      return ok(c, uploadResult(winner), 201);
+    }
+    console.error("Upload failed", { error: String(error) });
     return fail(c, 502, "storage_error", "图片上传失败，请重试。");
   }
   return ok(
     c,
     {
       id: imageId,
+      status: "ready",
       format,
       width: display.width,
       height: display.height,
@@ -440,13 +641,39 @@ api.post("/upload", requireAdminApi, async (c) => {
 });
 
 api.delete("/media/:id", requireAdminApi, async (c) => {
+  const id = c.req.param("id");
   const media = await c.env.DB.prepare("SELECT * FROM media WHERE id = ?")
-    .bind(c.req.param("id"))
+    .bind(id)
     .first<MediaRow>();
-  if (!media) return fail(c, 404, "not_found", "图片不存在。");
-  await c.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(media.id).run();
-  await deleteMediaObjects(c.env, media, "media deleted");
-  return ok(c, { deleted: true, id: media.id });
+  if (media) {
+    if (media.status !== "deleted") {
+      await markMediaDeleting(c.env, [id]);
+      // Best-effort immediate cleanup; maintenance retries on failure.
+      const fresh = await c.env.DB.prepare("SELECT * FROM media WHERE id = ?")
+        .bind(id)
+        .first<MediaRow>();
+      if (fresh && (await deleteMediaObjects(c.env, fresh, "media deleted"))) {
+        await transitionMedia(c.env, "media", id, "deleted");
+      } else if (fresh) {
+        await transitionMedia(c.env, "media", id, "failed");
+      }
+    }
+    return ok(c, { deleted: true, id });
+  }
+  const staged = await c.env.DB.prepare("SELECT * FROM pending_uploads WHERE id = ?")
+    .bind(id)
+    .first<PendingUploadRow>();
+  if (!staged) return fail(c, 404, "not_found", "图片不存在。");
+  await transitionMedia(c.env, "pending_uploads", id, "deleting");
+  const fresh = await c.env.DB.prepare("SELECT * FROM pending_uploads WHERE id = ?")
+    .bind(id)
+    .first<PendingUploadRow>();
+  if (fresh && (await deleteMediaObjects(c.env, fresh, "staged media removed"))) {
+    await c.env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(id).run();
+  } else if (fresh) {
+    await transitionMedia(c.env, "pending_uploads", id, "failed");
+  }
+  return ok(c, { deleted: true, id });
 });
 
 /** Basic storage statistics, admin only (PRD 10.8). */
@@ -458,13 +685,18 @@ api.get("/admin/storage-stats", requireAdminApi, async (c) => {
     thumb_bytes: stats.thumbBytes,
     display_bytes: stats.displayBytes,
     legacy_bytes: stats.legacyBytes,
+    cover_bytes: stats.coverBytes,
+    avatar_bytes: stats.avatarBytes,
     total_bytes: stats.totalBytes,
     pending_uploads: stats.pendingUploads,
+    pending_media: stats.pendingMedia,
+    deleting_media: stats.deletingMedia,
+    failed_media: stats.failedMedia,
     cleanup_tasks: stats.cleanupTasks,
   });
 });
 
-/** Markdown preview for the editor, using the exact public renderer. */
+/** Markdown preview for the writing desk, exact public renderer. */
 api.post("/preview", requireAdminApi, async (c) => {
   const body = await readJson(c);
   const content = typeof body?.content === "string" ? body.content : "";
@@ -474,12 +706,22 @@ api.post("/preview", requireAdminApi, async (c) => {
   return ok(c, { html: renderMarkdown(content) });
 });
 
-/** Retry queued R2 deletions / clear stale staging uploads (PRD 5.5/14). */
+/** Run maintenance: expired staging, deleting/failed cleanup, orphans. */
 api.post("/cleanup", requireAdminApi, async (c) => ok(c, await runCleanup(c.env)));
 
 // ---------------------------------------------------------------- settings
 
-api.get("/settings", async (c) => ok(c, await getSettings(c.env)));
+function publicSettings(settings: Awaited<ReturnType<typeof getSettings>>) {
+  return {
+    site_name: settings.site_name,
+    site_description: settings.site_description,
+    site_timezone: settings.site_timezone,
+    cover_url: settings.cover?.url ?? null,
+    avatar_url: settings.avatar?.url ?? null,
+  };
+}
+
+api.get("/settings", async (c) => ok(c, publicSettings(await getSettings(c.env))));
 
 api.put("/settings", requireAdminApi, async (c) => {
   const body = await readJson(c);
@@ -488,16 +730,77 @@ api.put("/settings", requireAdminApi, async (c) => {
     typeof body?.site_description === "string" ? body.site_description.trim() : "";
   if (!name || name.length > 60) return fail(c, 400, "invalid_input", "网站名称需为 1–60 字。");
   if (description.length > 200) return fail(c, 400, "invalid_input", "网站简介不能超过 200 字。");
-  const now = Date.now();
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO site_settings (key, value, updated_at) VALUES ('site_name', ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ).bind(name, now),
-    c.env.DB.prepare(
-      `INSERT INTO site_settings (key, value, updated_at) VALUES ('site_description', ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ).bind(description, now),
-  ]);
-  return ok(c, await getSettings(c.env));
+  await setSetting(c.env, "site_name", name);
+  await setSetting(c.env, "site_description", description);
+  if (typeof body?.site_timezone === "string" && body.site_timezone.trim()) {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: body.site_timezone.trim() });
+      await setSetting(c.env, "site_timezone", body.site_timezone.trim());
+    } catch {
+      return fail(c, 400, "invalid_input", "站点时区不正确。");
+    }
+  }
+  return ok(c, publicSettings(await getSettings(c.env)));
 });
+
+/** Cover/avatar upload: single WebP via the same validation pipeline. */
+async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise<Response> {
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    return fail(c, 400, "invalid_input", "上传内容不是有效的表单数据。");
+  }
+  const file = form.get("file");
+  if (!(file instanceof File)) return fail(c, 400, "invalid_input", "请选择图片文件。");
+  const num = (name: string) => {
+    const v = form.get(name);
+    const n = typeof v === "string" ? Number(v) : NaN;
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const validation = validateSiteAsset(
+    { bytes, declaredMime: file.type, fileName: file.name },
+    kind,
+    { width: num("width"), height: num("height") },
+  );
+  if (!validation.ok) return fail(c, validation.status, validation.code, validation.message);
+
+  const settings = await getSettings(c.env);
+  const previous = kind === "cover" ? settings.cover : settings.avatar;
+  const assetId = newId();
+  const key = siteAssetKey(kind, assetId);
+  try {
+    await c.env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
+    const asset: SiteAsset = {
+      key,
+      asset_id: assetId,
+      width: validation.width,
+      height: validation.height,
+      size: validation.size,
+    };
+    // Write the new reference first, then clean the old object (10.7).
+    await setSetting(c.env, kind === "cover" ? "cover_media" : "avatar_media", JSON.stringify(asset));
+  } catch (error) {
+    console.error("Site asset upload failed", { kind, error: String(error) });
+    await deleteR2OrQueue(c.env, key, "site asset rollback");
+    return fail(c, 502, "storage_error", "图片保存失败，请重试。");
+  }
+  if (previous && previous.key !== key) {
+    await deleteR2OrQueue(c.env, previous.key, `${kind} replaced`);
+  }
+  return ok(c, publicSettings(await getSettings(c.env)));
+}
+
+async function handleSiteAssetDelete(c: AppContext, kind: "cover" | "avatar"): Promise<Response> {
+  const settings = await getSettings(c.env);
+  const previous = kind === "cover" ? settings.cover : settings.avatar;
+  await setSetting(c.env, kind === "cover" ? "cover_media" : "avatar_media", null);
+  if (previous) await deleteR2OrQueue(c.env, previous.key, `${kind} removed`);
+  return ok(c, publicSettings(await getSettings(c.env)));
+}
+
+api.post("/settings/cover", requireAdminApi, (c) => handleSiteAsset(c, "cover"));
+api.delete("/settings/cover", requireAdminApi, (c) => handleSiteAssetDelete(c, "cover"));
+api.post("/settings/avatar", requireAdminApi, (c) => handleSiteAsset(c, "avatar"));
+api.delete("/settings/avatar", requireAdminApi, (c) => handleSiteAssetDelete(c, "avatar"));

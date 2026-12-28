@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import { ASSETS } from "../generated/assets";
+import { jsonForHtml } from "../lib/util";
 import type { SiteSettings } from "../types";
 
 export interface PageMeta {
@@ -11,11 +12,17 @@ export interface PageMeta {
 }
 
 /**
- * Which client bundle a page loads (PRD v1.1 12.2, per-page loading):
- * - public: app.js + PhotoSwipe lightbox (never EasyMDE)
- * - editor: EasyMDE editor bundle (never PhotoSwipe)
- * - admin:  admin list actions only
- * - login:  login submit only
+ * Which client bundle a page loads (PRD v1.3 sections 4.5 / 7.5 / 13.2,
+ * per-page loading — never one bundle for the whole site):
+ * - public: app.css + app.js only. The PhotoSwipe lightbox JS/CSS is NOT
+ *   referenced in the initial HTML; its hashed URLs are handed to app.ts
+ *   via the #tm-assets JSON block and loaded on first image click.
+ * - editor: app.css + editor.css + editor.js (EasyMDE; never PhotoSwipe)
+ * - admin:  app.css + admin.js
+ * - login:  app.css + login.js
+ *
+ * Public chrome uses tm- classes from the project UI foundation layer
+ * (src/styles/app.css) — no daisyUI theme semantics or large components.
  */
 export type PageKind = "public" | "editor" | "admin" | "login";
 
@@ -23,11 +30,16 @@ export function Layout(props: {
   settings: SiteSettings;
   meta: PageMeta;
   kind: PageKind;
+  /** The home page passes false: the cover/profile block replaces the header. */
+  showHeader?: boolean;
   children: Child;
 }) {
   const { settings, meta, kind } = props;
+  const showHeader = props.showHeader ?? true;
+  const wide = kind === "editor" || kind === "admin";
+  const shell = wide ? "tm-shell tm-shell-wide" : "tm-shell";
   return (
-    <html lang="zh-CN" data-theme="tiny">
+    <html lang="zh-CN">
       <head>
         <meta charset="utf-8" />
         <meta
@@ -42,30 +54,48 @@ export function Layout(props: {
         <meta property="og:type" content={meta.ogType ?? "website"} />
         {meta.canonical ? <meta property="og:url" content={meta.canonical} /> : null}
         {meta.ogImage ? <meta property="og:image" content={meta.ogImage} /> : null}
+        {kind === "public" ? (
+          <link
+            rel="alternate"
+            type="application/rss+xml"
+            title={`${settings.site_name} · RSS`}
+            href="/feed.xml"
+          />
+        ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
-        {kind === "public" ? <link rel="stylesheet" href={ASSETS.lightboxCss} /> : null}
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
-      <body class="min-h-dvh">
-        <header class="safe-x mx-auto w-full max-w-[640px] pt-10 pb-2 text-center">
-          <a
-            href="/"
-            class="inline-flex min-h-11 items-center text-[1.7rem] font-bold tracking-wide text-base-content no-underline"
-          >
-            {settings.site_name}
-          </a>
-          {settings.site_description ? (
-            <p class="mt-1 text-base-content/60">{settings.site_description}</p>
-          ) : null}
-        </header>
-        <main class="safe-x mx-auto w-full max-w-[640px] pt-4 pb-10">{props.children}</main>
-        <footer class="safe-x safe-bottom mx-auto w-full max-w-[640px] pb-10 text-center text-sm text-base-content/55">
-          {settings.site_name} · 记录日常的小瞬间
+      <body>
+        {showHeader ? (
+          <header class={`${shell} tm-header`}>
+            <a href="/" class="tm-site-name">
+              {settings.site_name}
+            </a>
+            {settings.site_description ? (
+              <p class="tm-site-desc">{settings.site_description}</p>
+            ) : null}
+          </header>
+        ) : null}
+        <main class={`${shell} tm-main`}>{props.children}</main>
+        <footer class={`${shell} tm-footer`}>
+          <span>{settings.site_name} · 记录日常的小瞬间</span>
+          <a href="/feed.xml">RSS 订阅</a>
         </footer>
         {kind === "public" ? (
           <>
+            {/* Lightbox asset URLs for app.ts to load on first image click;
+                the lightbox itself is never in the first-screen HTML. */}
+            <script
+              type="application/json"
+              id="tm-assets"
+              dangerouslySetInnerHTML={{
+                __html: jsonForHtml({
+                  lightboxJs: ASSETS.lightboxJs,
+                  lightboxCss: ASSETS.lightboxCss,
+                }),
+              }}
+            />
             <script src={ASSETS.appJs} defer></script>
-            <script src={ASSETS.lightboxJs} defer></script>
           </>
         ) : null}
         {kind === "editor" ? <script src={ASSETS.editorJs} defer></script> : null}
@@ -86,11 +116,11 @@ export function NotFoundPage(props: { settings: SiteSettings }) {
         description: "这个页面不存在或已被删除。",
       }}
     >
-      <section class="py-16 text-center">
-        <h1 class="text-4xl font-bold">404</h1>
-        <p class="mt-3 text-base-content/60">这篇动态不存在，或已经被删除。</p>
-        <p class="mt-6">
-          <a href="/" class="btn btn-primary">
+      <section class="tm-empty">
+        <h1 class="tm-empty-title">404</h1>
+        <p>这篇动态不存在，或已经被删除。</p>
+        <p>
+          <a href="/" class="tm-btn tm-btn-primary">
             返回首页
           </a>
         </p>

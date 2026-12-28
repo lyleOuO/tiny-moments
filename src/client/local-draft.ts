@@ -1,0 +1,157 @@
+/**
+ * Local draft autosave for the writing desk (PRD v1.3 5.3).
+ *
+ * Unpublished title / body / already-uploaded media ids are kept in the
+ * browser's localStorage only — never on the server, never image binaries.
+ * Drafts expire after 7 days; the "new post" draft and each "edit post"
+ * draft use separate keys so they never overwrite each other.
+ *
+ * All functions tolerate a missing / throwing storage (private mode,
+ * quota, disabled cookies) and simply behave as "no draft". A storage
+ * implementation can be injected for tests.
+ */
+
+export interface DraftData {
+  title: string;
+  content: string;
+  /** Ordered ids of already-uploaded (ready) media. */
+  mediaIds: string[];
+  /** Epoch milliseconds when the draft was saved. */
+  savedAt: number;
+}
+
+export interface DraftStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface DraftOptions {
+  storage?: DraftStorage | null;
+  /** Injectable clock for tests; defaults to Date.now(). */
+  now?: number;
+}
+
+export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Storage key for a draft: new-post and per-post edit drafts are separate. */
+export function draftKey(mode: "new" | "edit", postId?: string | null): string {
+  return mode === "edit" && postId
+    ? `tiny-moments:draft:edit:${postId}`
+    : "tiny-moments:draft:new";
+}
+
+function defaultStorage(): DraftStorage | null {
+  try {
+    if (typeof window === "undefined") return null;
+    // Access itself can throw in some privacy modes.
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveOptions(
+  arg?: DraftStorage | DraftOptions | null,
+): { storage: DraftStorage | null; now: number } {
+  if (arg && typeof (arg as DraftStorage).getItem === "function") {
+    return { storage: arg as DraftStorage, now: Date.now() };
+  }
+  const opts = (arg ?? {}) as DraftOptions;
+  return {
+    storage: opts.storage === undefined ? defaultStorage() : opts.storage,
+    now: typeof opts.now === "number" ? opts.now : Date.now(),
+  };
+}
+
+function isExpired(savedAt: number, now: number): boolean {
+  return !Number.isFinite(savedAt) || now - savedAt > DRAFT_TTL_MS;
+}
+
+/**
+ * Load a draft, or null when there is none, it is corrupt, or it expired
+ * (expired / corrupt entries are removed best-effort).
+ */
+export function loadDraft(
+  key: string,
+  options?: DraftStorage | DraftOptions | null,
+): DraftData | null {
+  const { storage, now } = resolveOptions(options);
+  if (!storage) return null;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(key);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DraftData> | null;
+    if (!parsed || typeof parsed !== "object") throw new Error("bad draft");
+    const savedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : NaN;
+    if (isExpired(savedAt, now)) {
+      clearDraft(key, storage);
+      return null;
+    }
+    return {
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      content: typeof parsed.content === "string" ? parsed.content : "",
+      mediaIds: Array.isArray(parsed.mediaIds)
+        ? parsed.mediaIds.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          )
+        : [],
+      savedAt,
+    };
+  } catch {
+    clearDraft(key, storage);
+    return null;
+  }
+}
+
+/**
+ * Save a draft (savedAt defaults to now). Returns false when storage is
+ * unavailable or full; callers should not block editing on that.
+ */
+export function saveDraft(
+  key: string,
+  data: Omit<DraftData, "savedAt"> & { savedAt?: number },
+  options?: DraftStorage | DraftOptions | null,
+): boolean {
+  const { storage, now } = resolveOptions(options);
+  if (!storage) return false;
+  const payload: DraftData = {
+    title: data.title ?? "",
+    content: data.content ?? "",
+    mediaIds: [...(data.mediaIds ?? [])],
+    savedAt: typeof data.savedAt === "number" ? data.savedAt : now,
+  };
+  try {
+    storage.setItem(key, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a draft (after publish, discard, or expiry). Never throws. */
+export function clearDraft(
+  key: string,
+  options?: DraftStorage | DraftOptions | null,
+): void {
+  const { storage } = resolveOptions(options);
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Best effort only.
+  }
+}
+
+/** True when a draft holds anything worth offering to restore. */
+export function draftHasContent(draft: DraftData | null): boolean {
+  return Boolean(
+    draft &&
+      (draft.title.trim() || draft.content.trim() || draft.mediaIds.length > 0),
+  );
+}

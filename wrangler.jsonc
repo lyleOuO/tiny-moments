@@ -14,12 +14,14 @@
     "directory": "./public"
   },
   "vars": {
-    // Non-secret configuration. ADMIN_PASSWORD is a Secret, set it via
-    // the deploy flow, `wrangler secret put ADMIN_PASSWORD`, or .dev.vars locally.
+    // Non-secret configuration (PRD v1.3 image hard caps). The admin
+    // password is a Secret: ADMIN_PASSWORD_HASH (preferred, sha256:<hex>)
+    // or legacy ADMIN_PASSWORD; set via the deploy flow,
+    // `wrangler secret put ADMIN_PASSWORD_HASH`, or .dev.vars locally.
     "SESSION_TTL_DAYS": "30",
-    "MAX_IMAGE_MB": "20",
-    "MAX_DISPLAY_MB": "12",
-    "MAX_THUMB_MB": "4"
+    "MAX_IMAGE_MB": "10",
+    "MAX_DISPLAY_MB": "2",
+    "MAX_THUMB_KB": "300"
   },
   "d1_databases": [
     {
@@ -35,8 +37,8 @@
     }
   ],
   "triggers": {
-    // Daily maintenance: remove expired sessions, stale pending uploads,
-    // and retry pending R2 deletions (PRD sections 5.5 / 14).
+    // Daily maintenance: expired sessions/staging uploads, deleting/failed
+    // media cleanup, queued R2 deletions, orphan patrol (PRD 10.7 / 15).
     "crons": ["17 3 * * *"]
   },
   "observability": {

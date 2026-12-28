@@ -1,10 +1,20 @@
-// Admin list actions: delete (daisyUI modal confirm), logout, site
-// settings, and storage statistics refresh (PRD 10.8).
-// No PhotoSwipe / EasyMDE on this page (PRD v1.1 12.2).
+/**
+ * Admin home actions (PRD v1.3 5.2 / 5.6 / 8.4 / 10.8): delete with
+ * modal confirmation (post hides immediately, images are cleaned up
+ * asynchronously), logout, site settings (name / description / cover /
+ * avatar) and storage statistics refresh.
+ * No PhotoSwipe / EasyMDE on this page.
+ */
+import { compressSiteAsset, formatBytes } from "./image-compress";
+
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const isFormData =
+    typeof FormData !== "undefined" && options?.body instanceof FormData;
   const res = await fetch(path, {
     ...options,
-    headers: { "content-type": "application/json", ...(options?.headers ?? {}) },
+    headers: isFormData
+      ? { ...(options?.headers ?? {}) }
+      : { "content-type": "application/json", ...(options?.headers ?? {}) },
   });
   const body = (await res.json()) as {
     ok: boolean;
@@ -15,47 +25,64 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
   return body.data as T;
 }
 
+const $ = <T extends HTMLElement>(id: string): T | null =>
+  document.getElementById(id) as T | null;
+
 // ---- Delete with modal confirmation (PRD 5.2 / 5.6) ----
-const dialog = document.getElementById("delete-dialog") as HTMLDialogElement | null;
-const dialogText = document.getElementById("delete-dialog-text") as HTMLElement | null;
-const dialogError = document.getElementById("delete-dialog-error") as HTMLElement | null;
-const confirmButton = document.getElementById("delete-confirm") as HTMLButtonElement | null;
+// The post is hidden immediately; its images are cleaned up afterwards
+// in the background, so deletion does not wait for R2.
+const DELETE_CONFIRM_TEXT =
+  "动态将立即从公开页面隐藏，关联图片随后在后台异步清理，此操作不可恢复。";
+
+const dialog = $<HTMLDialogElement>("delete-dialog");
+const dialogText = $("delete-dialog-text");
+const dialogError = $("delete-dialog-error");
+const confirmButton = $<HTMLButtonElement>("delete-confirm");
 let pendingDeleteId: string | null = null;
 let lastDeleteTrigger: HTMLButtonElement | null = null;
 
-document.querySelectorAll<HTMLButtonElement>("[data-delete-post]").forEach((button) => {
-  button.addEventListener("click", () => {
-    pendingDeleteId = button.getAttribute("data-delete-post");
-    lastDeleteTrigger = button;
-    if (dialogText) {
-      const label = button.getAttribute("data-post-label") ?? "";
-      dialogText.textContent = label
-        ? `「${label}」和它关联的图片都会一起删除，此操作不可恢复。`
-        : "动态和它关联的图片都会一起删除，此操作不可恢复。";
-    }
-    if (dialogError) dialogError.hidden = true;
-    if (dialog && typeof dialog.showModal === "function") {
-      dialog.showModal();
-    } else if (window.confirm("确定要删除这篇动态吗？图片也会一起删除，此操作不可恢复。")) {
-      void performDelete();
-    }
+document
+  .querySelectorAll<HTMLButtonElement>("[data-delete-post]")
+  .forEach((button) => {
+    button.addEventListener("click", () => {
+      pendingDeleteId = button.getAttribute("data-delete-post");
+      lastDeleteTrigger = button;
+      if (dialogText) {
+        const label = button.getAttribute("data-post-label") ?? "";
+        dialogText.textContent = label
+          ? `「${label}」${DELETE_CONFIRM_TEXT}`
+          : DELETE_CONFIRM_TEXT;
+      }
+      if (dialogError) dialogError.hidden = true;
+      if (dialog && typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else if (window.confirm(`确定要删除这篇动态吗？${DELETE_CONFIRM_TEXT}`)) {
+        void performDelete();
+      }
+    });
   });
-});
 
 async function performDelete(): Promise<void> {
-  if (!pendingDeleteId || !confirmButton) return;
-  confirmButton.disabled = true;
-  confirmButton.textContent = "删除中…";
+  if (!pendingDeleteId) return;
+  if (confirmButton) {
+    confirmButton.disabled = true;
+    confirmButton.textContent = "删除中…";
+  }
   try {
-    await api(`/api/posts/${pendingDeleteId}`, { method: "DELETE" });
+    await api(`/api/posts/${encodeURIComponent(pendingDeleteId)}`, {
+      method: "DELETE",
+    });
     window.location.reload();
   } catch (err) {
     if (dialogError) {
-      dialogError.textContent = err instanceof Error ? err.message : "删除失败，请重试。";
+      dialogError.textContent =
+        err instanceof Error ? err.message : "删除失败，请重试。";
       dialogError.hidden = false;
     }
-    confirmButton.disabled = false;
-    confirmButton.textContent = "确认删除";
+    if (confirmButton) {
+      confirmButton.disabled = false;
+      confirmButton.textContent = "确认删除";
+    }
   }
 }
 
@@ -66,7 +93,7 @@ dialog?.addEventListener("close", () => {
 });
 
 // ---- Logout ----
-const logout = document.getElementById("logout") as HTMLButtonElement | null;
+const logout = $<HTMLButtonElement>("logout");
 logout?.addEventListener("click", async () => {
   logout.disabled = true;
   try {
@@ -77,34 +104,158 @@ logout?.addEventListener("click", async () => {
   }
 });
 
-// ---- Site settings ----
-const settingsForm = document.getElementById("settings-form") as HTMLFormElement | null;
+// ---- Site settings: name / description ----
+interface SiteSettings {
+  site_name?: string;
+  site_description?: string;
+  cover_url?: string | null;
+  avatar_url?: string | null;
+  [key: string]: unknown;
+}
+
+const settingsForm = $<HTMLFormElement>("settings-form");
 if (settingsForm) {
-  const status = document.getElementById("settings-status") as HTMLElement;
-  const nameInput = settingsForm.elements.namedItem("site_name") as HTMLInputElement;
+  const status = $("settings-status");
+  const nameInput = settingsForm.elements.namedItem(
+    "site_name",
+  ) as HTMLInputElement | null;
   const descInput = settingsForm.elements.namedItem(
     "site_description",
-  ) as HTMLTextAreaElement;
+  ) as HTMLTextAreaElement | null;
   settingsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    status.textContent = "保存中…";
-    status.className = "min-h-6 text-base-content/60";
+    if (status) {
+      status.textContent = "保存中…";
+      status.className = "tm-settings-status is-pending";
+    }
     try {
       await api("/api/settings", {
         method: "PUT",
         body: JSON.stringify({
-          site_name: nameInput.value,
-          site_description: descInput.value,
+          site_name: nameInput?.value ?? "",
+          site_description: descInput?.value ?? "",
         }),
       });
-      status.textContent = "已保存，刷新页面即可看到新名称。";
-      status.className = "min-h-6 text-success";
+      if (status) {
+        status.textContent = "已保存，刷新页面即可看到新名称。";
+        status.className = "tm-settings-status is-success";
+      }
     } catch (err) {
-      status.textContent = err instanceof Error ? err.message : "保存失败，请重试。";
-      status.className = "min-h-6 text-error";
+      if (status) {
+        status.textContent =
+          err instanceof Error ? err.message : "保存失败，请重试。";
+        status.className = "tm-settings-status is-error";
+      }
     }
   });
 }
+
+// ---- Site settings: cover / avatar (PRD 8.4 / 10.3) ----
+// Compressed in the browser through the same WebP pipeline (cover
+// <=1600px / <=300 KB, avatar square <=512px / <=30 KB), then uploaded
+// as multipart. Removing sends DELETE to the same endpoint.
+const assetStatus = $("site-asset-status");
+
+function setAssetStatus(message: string, state?: "pending" | "success" | "error"): void {
+  if (!assetStatus) return;
+  assetStatus.textContent = message;
+  assetStatus.className = state
+    ? `tm-site-asset-status is-${state}`
+    : "tm-site-asset-status";
+}
+
+function wireSiteAsset(kind: "cover" | "avatar"): void {
+  const label = kind === "cover" ? "封面" : "头像";
+  const fileInput = $<HTMLInputElement>(`${kind}-file`);
+  const removeButton = $<HTMLButtonElement>(`${kind}-remove`);
+  const preview = $<HTMLImageElement>(`${kind}-preview`);
+  const endpoint = `/api/settings/${kind}`;
+  let busy = false;
+
+  const setBusy = (value: boolean) => {
+    busy = value;
+    if (fileInput) fileInput.disabled = value;
+    if (removeButton) removeButton.disabled = value;
+  };
+
+  const applySettings = (settings: SiteSettings | undefined) => {
+    const url = settings?.[`${kind}_url`];
+    if (preview && typeof url === "string" && url) {
+      preview.src = url;
+      preview.hidden = false;
+    } else if (preview && url === null) {
+      preview.removeAttribute("src");
+      preview.hidden = true;
+    }
+  };
+
+  fileInput?.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = ""; // allow re-selecting the same file later
+    if (!file || busy) return;
+    setBusy(true);
+    setAssetStatus(`${label}压缩中…`, "pending");
+    try {
+      const asset = await compressSiteAsset(file, kind);
+      setAssetStatus(
+        `${label}上传中…（${asset.width}×${asset.height}，${formatBytes(asset.blob.size)}）`,
+        "pending",
+      );
+      const data = new FormData();
+      data.append("file", asset.blob, `${kind}.webp`);
+      data.append("width", String(asset.width));
+      data.append("height", String(asset.height));
+      const settings = await api<SiteSettings>(endpoint, {
+        method: "POST",
+        body: data,
+      });
+      applySettings(settings);
+      if (preview && !preview.getAttribute("src")) {
+        // Server did not echo a URL: show the just-uploaded image.
+        preview.src = URL.createObjectURL(asset.blob);
+        preview.hidden = false;
+      }
+      setAssetStatus(`${label}已更新（${formatBytes(asset.blob.size)}）。`, "success");
+      void refreshStats();
+    } catch (err) {
+      setAssetStatus(
+        err instanceof Error ? err.message : `${label}更新失败，请重试。`,
+        "error",
+      );
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  removeButton?.addEventListener("click", async () => {
+    if (busy) return;
+    if (!window.confirm(`确定要移除${label}吗？`)) return;
+    setBusy(true);
+    setAssetStatus(`正在移除${label}…`, "pending");
+    try {
+      const settings = await api<SiteSettings>(endpoint, {
+        method: "DELETE",
+      });
+      applySettings(settings);
+      if (preview) {
+        preview.removeAttribute("src");
+        preview.hidden = true;
+      }
+      setAssetStatus(`${label}已移除。`, "success");
+      void refreshStats();
+    } catch (err) {
+      setAssetStatus(
+        err instanceof Error ? err.message : `${label}移除失败，请重试。`,
+        "error",
+      );
+    } finally {
+      setBusy(false);
+    }
+  });
+}
+
+wireSiteAsset("cover");
+wireSiteAsset("avatar");
 
 // ---- Storage statistics (server-rendered first, refreshed from the API) ----
 interface StorageStats {
@@ -114,32 +265,50 @@ interface StorageStats {
   display_bytes: number;
   legacy_bytes: number;
   total_bytes: number;
-  pending_uploads: number;
-  cleanup_tasks: number;
+  cover_bytes?: number;
+  avatar_bytes?: number;
+  pending_uploads?: number;
+  pending_media?: number;
+  deleting_media?: number;
+  failed_media?: number;
+  cleanup_tasks?: number;
 }
 
-const fmtBytes = (n: number): string =>
-  n >= 1024 * 1024 * 1024
-    ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
-    : `${(n / 1024 / 1024).toFixed(1)} MB`;
-
-if (document.getElementById("stat-total")) {
-  api<StorageStats>("/api/admin/storage-stats")
-    .then((stats) => {
-      const set = (id: string, value: string) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
-      };
-      set("stat-posts", String(stats.post_count));
-      set("stat-images", String(stats.image_count));
-      set("stat-total", fmtBytes(stats.total_bytes));
-      set("stat-thumb", fmtBytes(stats.thumb_bytes));
-      set("stat-display", fmtBytes(stats.display_bytes));
-      set("stat-legacy", fmtBytes(stats.legacy_bytes));
-      set("stat-cleanup", String(stats.cleanup_tasks));
-      set("stat-pending", String(stats.pending_uploads));
-    })
-    .catch(() => {
-      // Server-rendered numbers remain visible if the refresh fails.
-    });
+async function refreshStats(): Promise<void> {
+  if (!document.getElementById("stat-total")) return;
+  try {
+    const stats = await api<StorageStats>("/api/admin/storage-stats");
+    const set = (id: string, value: string) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    };
+    set("stat-posts", String(stats.post_count));
+    set("stat-images", String(stats.image_count));
+    set("stat-total", formatBytes(stats.total_bytes));
+    set("stat-thumb", formatBytes(stats.thumb_bytes));
+    set("stat-display", formatBytes(stats.display_bytes));
+    set("stat-legacy", formatBytes(stats.legacy_bytes));
+    set("stat-cleanup", String(stats.cleanup_tasks ?? 0));
+    set(
+      "stat-pending",
+      String(stats.pending_media ?? stats.pending_uploads ?? 0),
+    );
+    // v1.3 additions; elements may not exist on older markup.
+    if (stats.cover_bytes !== undefined) {
+      set("stat-cover", formatBytes(stats.cover_bytes));
+    }
+    if (stats.avatar_bytes !== undefined) {
+      set("stat-avatar", formatBytes(stats.avatar_bytes));
+    }
+    if (stats.deleting_media !== undefined) {
+      set("stat-deleting", String(stats.deleting_media));
+    }
+    if (stats.failed_media !== undefined) {
+      set("stat-failed", String(stats.failed_media));
+    }
+  } catch {
+    // Server-rendered numbers remain visible if the refresh fails.
+  }
 }
+
+void refreshStats();

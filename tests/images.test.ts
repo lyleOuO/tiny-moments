@@ -130,37 +130,44 @@ describe("parseImageDimensions (header only)", () => {
   });
 });
 
-const LIMITS = { displayMaxBytes: 12 * 1024 * 1024, thumbMaxBytes: 4 * 1024 * 1024 };
+const LIMITS = { displayMaxBytes: 2 * 1024 * 1024, thumbMaxBytes: 300 * 1024 };
 
 describe("validateDualImage (PRD 10.9 server-side checks)", () => {
   it("accepts a consistent WebP pair", () => {
     const result = validateDualImage(
       { bytes: webpVp8x(1920, 1440), declaredMime: "image/webp", fileName: "display.webp" },
-      { bytes: webpVp8x(480, 360), declaredMime: "image/webp", fileName: "thumb.webp" },
+      { bytes: webpVp8x(640, 480), declaredMime: "image/webp", fileName: "thumb.webp" },
       LIMITS,
-      { format: "webp", width: 1920, height: 1440, thumbWidth: 480, thumbHeight: 360 },
+      { format: "webp", width: 1920, height: 1440, thumbWidth: 640, thumbHeight: 480 },
     );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.image.format).toBe("webp");
       expect(result.image.display.width).toBe(1920);
-      expect(result.image.thumb.width).toBe(480);
+      expect(result.image.thumb.width).toBe(640);
     }
   });
 
-  it("accepts JPEG fallback pairs and small images (thumb == display size)", () => {
-    const result = validateDualImage(
+  it("rejects JPEG pairs (WebP only, PRD v1.3) and accepts small WebP images", () => {
+    const jpeg = validateDualImage(
       { bytes: jpegHeader(400, 300), declaredMime: "image/jpeg", fileName: "display.jpg" },
       { bytes: jpegHeader(400, 300), declaredMime: "image/jpeg", fileName: "thumb.jpg" },
       LIMITS,
     );
-    expect(result.ok).toBe(true);
+    expect(jpeg.ok).toBe(false);
+    if (!jpeg.ok) expect(jpeg.code).toBe("unsupported_type");
+    const small = validateDualImage(
+      { bytes: webpVp8x(400, 300), declaredMime: "image/webp", fileName: "display.webp" },
+      { bytes: webpVp8x(400, 300), declaredMime: "image/webp", fileName: "thumb.webp" },
+      LIMITS,
+    );
+    expect(small.ok).toBe(true);
   });
 
   it("rejects an uncompressed oversize display (4000px original)", () => {
     const result = validateDualImage(
       { bytes: webpVp8x(4000, 3000) },
-      { bytes: webpVp8x(480, 360) },
+      { bytes: webpVp8x(640, 480) },
       LIMITS,
     );
     expect(result.ok).toBe(false);
@@ -169,13 +176,13 @@ describe("validateDualImage (PRD 10.9 server-side checks)", () => {
 
   it("rejects SVG / PNG stored formats and MIME spoofing", () => {
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
-    expect(validateDualImage({ bytes: svg }, { bytes: webpVp8x(480, 360) }, LIMITS).ok).toBe(false);
+    expect(validateDualImage({ bytes: svg }, { bytes: webpVp8x(640, 480) }, LIMITS).ok).toBe(false);
     expect(
       validateDualImage({ bytes: pngHeader(800, 600) }, { bytes: pngHeader(480, 360) }, LIMITS).ok,
     ).toBe(false);
     const spoof = validateDualImage(
       { bytes: webpVp8x(1920, 1440), declaredMime: "image/jpeg", fileName: "display.jpg" },
-      { bytes: webpVp8x(480, 360) },
+      { bytes: webpVp8x(640, 480) },
       LIMITS,
     );
     expect(spoof.ok).toBe(false);
@@ -200,7 +207,7 @@ describe("validateDualImage (PRD 10.9 server-side checks)", () => {
 
     const lying = validateDualImage(
       { bytes: webpVp8x(1920, 1440) },
-      { bytes: webpVp8x(480, 360) },
+      { bytes: webpVp8x(640, 480) },
       LIMITS,
       { width: 1000, height: 1440 },
     );
@@ -210,7 +217,7 @@ describe("validateDualImage (PRD 10.9 server-side checks)", () => {
 
   it("rejects oversize files per version", () => {
     const big = new Uint8Array(LIMITS.thumbMaxBytes + 1);
-    big.set(webpVp8x(480, 360));
+    big.set(webpVp8x(640, 480));
     const result = validateDualImage({ bytes: webpVp8x(1920, 1440) }, { bytes: big }, LIMITS);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe("too_large");
@@ -278,15 +285,15 @@ describe("dual-version paths and legacy resolution", () => {
 describe("browser compression helpers", () => {
   it("scaledDimensions caps the longest side and never upscales", () => {
     expect(scaledDimensions(4000, 3000, 1920)).toEqual({ width: 1920, height: 1440 });
-    expect(scaledDimensions(3000, 4000, 480)).toEqual({ width: 360, height: 480 });
+    expect(scaledDimensions(3000, 4000, 640)).toEqual({ width: 480, height: 640 });
     expect(scaledDimensions(800, 600, 1920)).toEqual({ width: 800, height: 600 });
-    expect(scaledDimensions(400, 300, 480)).toEqual({ width: 400, height: 300 });
+    expect(scaledDimensions(400, 300, 640)).toEqual({ width: 400, height: 300 });
   });
 
-  it("describeOriginalRejected enforces 20 MB and formats, allows HEIC probe", () => {
+  it("describeOriginalRejected enforces 10 MB and formats, allows HEIC probe", () => {
     const big = new File([new Uint8Array(1024)], "big.jpg", { type: "image/jpeg" });
-    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
-    expect(describeOriginalRejected(big)).toContain("20 MB");
+    Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
+    expect(describeOriginalRejected(big)).toContain("10 MB");
     const svg = new File(["<svg/>"], "x.svg", { type: "image/svg+xml" });
     expect(describeOriginalRejected(svg)).not.toBeNull();
     const heic = new File([new Uint8Array(10)], "IMG_1.HEIC", { type: "image/heic" });

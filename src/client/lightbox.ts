@@ -1,12 +1,28 @@
-// PhotoSwipe lightbox for public pages only (PRD v1.2 4.5/10.6).
-// Dimensions come from D1 display metadata rendered by the server
-// (data-pswp-known). Only legacy single-version images without stored
-// dimensions fall back to the loaded <img> natural size — home thumbnails
-// must never overwrite the display dimensions. Opening the lightbox is
-// never blocked waiting for dimensions.
+/**
+ * PhotoSwipe lightbox chunk (PRD v1.3 4.5 / 10.6).
+ *
+ * This bundle is NOT referenced by the initial HTML. app.ts injects it
+ * (plus its CSS) the first time a visitor clicks an image, then asks it
+ * to open via a `tm:open-lightbox` CustomEvent on window:
+ *   detail: { group: HTMLElement, index: number, trigger: HTMLAnchorElement }
+ * where `group` is the [data-lightbox-group] element holding the post's
+ * a[data-lightbox-item] anchors. Later clicks reuse the loaded chunk.
+ *
+ * Dimensions come from D1 display metadata rendered by the server
+ * (data-pswp-known). Only legacy single-version images without stored
+ * dimensions fall back to the loaded <img> natural size — home thumbnails
+ * must never overwrite the display dimensions. Opening is never blocked
+ * waiting for dimensions.
+ */
 import PhotoSwipe from "photoswipe";
 import PhotoSwipeLightbox from "photoswipe/lightbox";
 import "photoswipe/style.css";
+
+export interface OpenLightboxDetail {
+  group: HTMLElement;
+  index: number;
+  trigger: HTMLAnchorElement;
+}
 
 function syncDimensions(anchor: HTMLAnchorElement): void {
   if (anchor.dataset.pswpKnown === "1") return;
@@ -22,38 +38,8 @@ function syncDimensions(anchor: HTMLAnchorElement): void {
   else img.addEventListener("load", apply, { once: true });
 }
 
-function syncAll(root: {
-  querySelectorAll<T extends Element>(selectors: string): NodeListOf<T>;
-}): void {
-  root
-    .querySelectorAll<HTMLAnchorElement>("a[data-lightbox-item]")
-    .forEach(syncDimensions);
-}
-
-syncAll(document);
-document.addEventListener("tm:posts-appended", () => syncAll(document));
-
 let lastTrigger: HTMLAnchorElement | null = null;
 let lastGroupCount = 0;
-
-// Capture phase: record trigger + refresh dimensions before PhotoSwipe reads them.
-document.addEventListener(
-  "click",
-  (event) => {
-    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>(
-      "a[data-lightbox-item]",
-    );
-    if (!anchor) return;
-    lastTrigger = anchor;
-    const group = anchor.closest("[data-lightbox-group]");
-    const anchors = group
-      ? group.querySelectorAll<HTMLAnchorElement>("a[data-lightbox-item]")
-      : [anchor];
-    lastGroupCount = anchors.length;
-    anchors.forEach(syncDimensions);
-  },
-  true,
-);
 
 const lightbox = new PhotoSwipeLightbox({
   gallery: "[data-lightbox-group]",
@@ -77,16 +63,41 @@ const lightbox = new PhotoSwipeLightbox({
 lightbox.addFilter("uiElement", (element, data) => {
   if (
     lastGroupCount <= 1 &&
-    (data.name === "arrowPrev" || data.name === "arrowNext" || data.name === "counter")
+    (data.name === "arrowPrev" ||
+      data.name === "arrowNext" ||
+      data.name === "counter")
   ) {
     element.style.display = "none";
   }
   return element;
 });
 
-// Return focus to the clicked thumbnail after closing (PRD 4.5 / 12.4).
+// Return focus to the clicked thumbnail after closing (PRD 4.5 / 13.4).
 lightbox.on("destroy", () => {
   lastTrigger?.focus({ preventScroll: true });
 });
 
-lightbox.init();
+// NOTE: lightbox.init() is deliberately not called. It would bind its
+// own click handlers to the groups present right now, double-handling
+// clicks that app.ts already intercepts (and swallowing ctrl/cmd-click
+// "open in new tab"). app.ts owns click interception for every group —
+// including ones appended by "load more" — and drives opening through
+// the event below; loadAndOpen works without init().
+window.addEventListener("tm:open-lightbox", (event) => {
+  const detail = (event as CustomEvent<OpenLightboxDetail>).detail;
+  if (!detail?.group) return;
+  const anchors = Array.from(
+    detail.group.querySelectorAll<HTMLAnchorElement>("a[data-lightbox-item]"),
+  );
+  if (anchors.length === 0) return;
+  anchors.forEach(syncDimensions);
+  lastGroupCount = anchors.length;
+  lastTrigger = detail.trigger ?? null;
+  const index = Math.min(Math.max(detail.index || 0, 0), anchors.length - 1);
+  lightbox.loadAndOpen(index, { gallery: detail.group });
+});
+
+// Tell app.ts the chunk is ready (it also resolves on script load; this
+// covers the case where the script was already present in the page).
+(window as unknown as { __tmLightboxReady?: boolean }).__tmLightboxReady = true;
+window.dispatchEvent(new CustomEvent("tm:lightbox-ready"));

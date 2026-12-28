@@ -1,7 +1,7 @@
 /**
- * Image validation and dual-version storage helpers (PRD v1.2 sections 9/10).
+ * Image validation and dual-version storage helpers (PRD v1.3 sections 9/10).
  *
- * The browser compresses every image into thumb (longest side 480px) and
+ * The browser compresses every image into thumb (longest side 640px) and
  * display (longest side <=1920px) versions before upload. The Worker never
  * trusts that: it re-checks magic bytes and parses WebP/JPEG/PNG headers for
  * real dimensions (no full decode, no Sharp — PRD 10.9).
@@ -143,7 +143,7 @@ export function parseImageDimensions(
 // ------------------------------------------------------------------ limits
 
 export const DISPLAY_MAX_LONGEST = 1920;
-export const THUMB_MAX_LONGEST = 480;
+export const THUMB_MAX_LONGEST = 640;
 export const DISPLAY_MAX_PIXELS = DISPLAY_MAX_LONGEST * DISPLAY_MAX_LONGEST;
 export const THUMB_MAX_PIXELS = THUMB_MAX_LONGEST * THUMB_MAX_LONGEST;
 
@@ -163,7 +163,7 @@ export interface ValidatedVersion {
 }
 
 export interface ValidatedDualImage {
-  format: "webp" | "jpeg";
+  format: "webp";
   display: ValidatedVersion;
   thumb: ValidatedVersion;
 }
@@ -188,19 +188,18 @@ function validateVersion(
       ok: false,
       status: 413,
       code: "too_large",
-      message: `${label}文件超过 ${Math.round(maxBytes / 1024 / 1024)} MB 上限，请重新处理后上传。`,
+      message: `${label}文件超过 ${maxBytes >= 1024 * 1024 ? `${(maxBytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(maxBytes / 1024)} KB`} 硬上限，请重新处理后上传。`,
     };
   }
   const detected = detectImageType(bytes);
-  if (!detected || detected.kind === "png") {
-    // Upload contract (PRD section 11): processed versions are WebP or JPEG.
-    // PNG headers are parseable, but PNG is not an accepted stored format;
-    // SVG / executables / non-images land here too.
+  if (!detected || detected.kind !== "webp") {
+    // Upload contract (PRD v1.3 10.4/11): stored versions are WebP only.
+    // JPEG/PNG originals, SVG, executables and disguised files land here.
     return {
       ok: false,
       status: 415,
       code: "unsupported_type",
-      message: `${label}不是有效的 WebP/JPEG 图片，已拒绝。`,
+      message: `${label}不是有效的 WebP 图片，已拒绝（只保存 WebP 双版本）。`,
     };
   }
   if (input.declaredMime && input.declaredMime !== detected.mimeType) {
@@ -212,7 +211,7 @@ function validateVersion(
     };
   }
   const ext = input.fileName?.split(".").pop()?.toLowerCase();
-  if (ext && ext !== detected.extension && !(detected.kind === "jpeg" && ext === "jpeg")) {
+  if (ext && ext !== detected.extension) {
     return {
       ok: false,
       status: 415,
@@ -252,7 +251,7 @@ export interface DualLimits {
 /**
  * Validate one image's thumb+display pair (PRD 10.9/11). Both versions must
  * pass, share a format, and agree on aspect ratio; the thumb's longest side
- * must be exactly the 480px cap (or the display size for small images), so
+ * must be exactly the 640px cap (or the display size for small images), so
  * the endpoint cannot be used to smuggle an uncompressed original through.
  */
 export function validateDualImage(
@@ -294,7 +293,7 @@ export function validateDualImage(
       message: "缩略图与高清图格式不一致。",
     };
   }
-  const format = d.detected.kind as "webp" | "jpeg";
+  const format = "webp" as const;
   if (declared?.format && declared.format !== format) {
     return { ok: false, status: 400, code: "format_mismatch", message: "上报格式与实际格式不一致。" };
   }
@@ -330,7 +329,7 @@ export function validateDualImage(
       ok: false,
       status: 400,
       code: "thumb_size_mismatch",
-      message: "缩略图最长边应为 480px（小图与高清图同尺寸）。",
+      message: "缩略图最长边应为 640px（小图与高清图同尺寸）。",
     };
   }
   return { ok: true, image: { format, display: d, thumb: t } };
@@ -449,4 +448,45 @@ export function summarizeStorage(rows: MediaVersionFields[]): StorageSummary {
     legacyBytes,
     totalBytes: thumbBytes + displayBytes + legacyBytes,
   };
+}
+
+// ------------------------------------------------------- site cover/avatar
+
+export const COVER_MAX_BYTES = 300 * 1024;
+export const AVATAR_MAX_BYTES = 30 * 1024;
+export const COVER_MAX_LONGEST = 1600;
+export const AVATAR_MAX_LONGEST = 512;
+
+export type SiteAssetValidation =
+  | { ok: true; width: number; height: number; size: number }
+  | { ok: false; status: number; code: string; message: string };
+
+/** Validate a cover/avatar WebP upload (PRD v1.3 10.3): WebP only, size and
+ * dimension hard caps, header-parsed dimensions, declared metadata rechecked. */
+export function validateSiteAsset(
+  input: VersionInput,
+  kind: "cover" | "avatar",
+  declared?: { width?: number; height?: number },
+): SiteAssetValidation {
+  const label = kind === "cover" ? "封面图" : "头像";
+  const maxBytes = kind === "cover" ? COVER_MAX_BYTES : AVATAR_MAX_BYTES;
+  const maxLongest = kind === "cover" ? COVER_MAX_LONGEST : AVATAR_MAX_LONGEST;
+  const result = validateVersion(input, label, maxBytes, maxLongest, maxLongest * maxLongest);
+  if (!result.ok) return result;
+  const { width, height, size } = result.version;
+  if (
+    (declared?.width !== undefined && declared.width !== width) ||
+    (declared?.height !== undefined && declared.height !== height)
+  ) {
+    return { ok: false, status: 400, code: "metadata_mismatch", message: `上报的${label}尺寸与实际不一致。` };
+  }
+  if (kind === "avatar" && width !== height) {
+    return { ok: false, status: 400, code: "invalid_input", message: "头像应为方形图片。" };
+  }
+  return { ok: true, width, height, size };
+}
+
+/** R2 key for a site asset: site/cover/{asset_id}.webp */
+export function siteAssetKey(kind: "cover" | "avatar", assetId: string): string {
+  return `site/${kind}/${assetId}.webp`;
 }

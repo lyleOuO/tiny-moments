@@ -100,3 +100,116 @@ export function excerptFromMarkdown(content: string, maxLength = 160): string {
 export function jsonForHtml(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
+
+// ---------------------------------------------------------- v1.3 additions
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;")
+    // Strip characters that are illegal in XML 1.0.
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+}
+
+/** Constant-time equality for equal-length hex digests (no early return). */
+export function timingSafeHexEqual(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i % Math.max(a.length, 1)) || 0) ^ (b.charCodeAt(i % Math.max(b.length, 1)) || 0);
+  }
+  return diff === 0 && a.length === b.length;
+}
+
+export type PasswordCheck =
+  | { ok: true; via: "hash" | "plain" }
+  | { ok: false; reason: "mismatch" | "not_configured" | "bad_hash_config" };
+
+/**
+ * Verify the admin password (PRD v1.3 5.1): ADMIN_PASSWORD_HASH
+ * ("sha256:<hex>") is preferred; the legacy plaintext ADMIN_PASSWORD is a
+ * transitional fallback only when no hash is configured. Comparisons are
+ * constant-time over SHA-256 digests.
+ */
+export async function verifyAdminPassword(
+  password: string,
+  env: { ADMIN_PASSWORD?: string; ADMIN_PASSWORD_HASH?: string },
+): Promise<PasswordCheck> {
+  const configuredHash = env.ADMIN_PASSWORD_HASH?.trim();
+  if (configuredHash) {
+    const match = /^sha256:([0-9a-fA-F]{64})$/.exec(configuredHash);
+    if (!match) return { ok: false, reason: "bad_hash_config" };
+    const digest = await sha256Hex(password);
+    return timingSafeHexEqual(digest, match[1].toLowerCase())
+      ? { ok: true, via: "hash" }
+      : { ok: false, reason: "mismatch" };
+  }
+  if (env.ADMIN_PASSWORD) {
+    const matches = await timingSafeEqual(password, env.ADMIN_PASSWORD);
+    return matches ? { ok: true, via: "plain" } : { ok: false, reason: "mismatch" };
+  }
+  return { ok: false, reason: "not_configured" };
+}
+
+// ---------------------------------------------------------- date grouping
+
+function zonedParts(ts: number, timeZone: string): { y: number; m: number; d: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(ts));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
+  return { y: get("year"), m: get("month"), d: get("day") };
+}
+
+/** Day key (YYYY-MM-DD) in the site timezone, for feed date grouping. */
+export function dayKey(ts: number, timeZone = "Asia/Shanghai"): string {
+  const { y, m, d } = zonedParts(ts, timeZone);
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** Group heading: 今天 / 昨天 / YYYY年M月D日 (site timezone). */
+export function dayLabel(ts: number, now = Date.now(), timeZone = "Asia/Shanghai"): string {
+  const key = dayKey(ts, timeZone);
+  if (key === dayKey(now, timeZone)) return "今天";
+  if (key === dayKey(now - 24 * 60 * 60 * 1000, timeZone)) return "昨天";
+  const { y, m, d } = zonedParts(ts, timeZone);
+  return `${y}年${m}月${d}日`;
+}
+
+export interface DayGroup<T> {
+  key: string;
+  label: string;
+  posts: T[];
+}
+
+/** Group posts (already newest-first) by site-timezone calendar day. */
+export function groupPostsByDay<T extends { created_at: number }>(
+  posts: T[],
+  now = Date.now(),
+  timeZone = "Asia/Shanghai",
+): DayGroup<T>[] {
+  const groups: DayGroup<T>[] = [];
+  for (const post of posts) {
+    const key = dayKey(post.created_at, timeZone);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.posts.push(post);
+    else groups.push({ key, label: dayLabel(post.created_at, now, timeZone), posts: [post] });
+  }
+  return groups;
+}
+
+/** HH:mm in the site timezone (timeline entries sit under a day heading). */
+export function formatTimeOfDay(ts: number, timeZone = "Asia/Shanghai"): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(ts));
+}

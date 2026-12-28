@@ -7,6 +7,34 @@ import { NotFoundPage } from "./components/layout";
 
 const app = new Hono<{ Bindings: Env }>();
 
+/**
+ * Security headers (PRD v1.3 5.1). Scripts are same-origin only (inline
+ * JSON data blocks are not executable); styles allow inline because
+ * EasyMDE/PhotoSwipe set element styles at runtime. Images allow blob:
+ * for editor previews and data: for placeholders.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+app.use("*", async (c, next) => {
+  await next();
+  c.res.headers.set("content-security-policy", CSP);
+  c.res.headers.set("x-content-type-options", "nosniff");
+  c.res.headers.set("referrer-policy", "strict-origin-when-cross-origin");
+  c.res.headers.set("x-frame-options", "DENY");
+  c.res.headers.set("permissions-policy", "camera=(self), microphone=(), geolocation=()");
+});
+
 app.route("/api", api);
 app.route("/", pages);
 
@@ -17,6 +45,9 @@ app.notFound(async (c) => {
   const settings = await getSettings(c.env).catch(() => ({
     site_name: "Tiny Moments",
     site_description: "",
+    site_timezone: "Asia/Shanghai",
+    cover: null,
+    avatar: null,
   }));
   return c.html(NotFoundPage({ settings }), 404);
 });
@@ -31,7 +62,8 @@ app.onError((error, c) => {
 
 export default {
   fetch: app.fetch,
-  /** Daily maintenance: expired sessions, stale staging uploads, R2 cleanup retries. */
+  /** Daily maintenance: expired sessions/staging, deleting/failed media
+   * cleanup with retry, queued R2 deletions, orphan patrol. */
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       runCleanup(env).then((result) => console.log("Cleanup finished", result)),

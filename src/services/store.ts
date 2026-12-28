@@ -2,32 +2,82 @@ import {
   mediaObjectKeys,
   resolveVersions,
   summarizeStorage,
+  type MediaVersionFields,
   type StorageSummary,
 } from "../lib/images";
 import { renderMarkdown } from "../lib/markdown";
+import { canTransition, type MediaStatus } from "../lib/media-state";
 import { decodeCursor, encodeCursor } from "../lib/util";
-import type { Env, MediaRow, PostRow, SiteSettings } from "../types";
+import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings } from "../types";
+
+// ---------------------------------------------------------------- settings
+
+function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar"): SiteSettings["cover"] {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<SiteAsset>;
+    if (
+      typeof parsed.key !== "string" ||
+      typeof parsed.asset_id !== "string" ||
+      typeof parsed.width !== "number" ||
+      typeof parsed.height !== "number" ||
+      typeof parsed.size !== "number"
+    ) {
+      return null;
+    }
+    return {
+      key: parsed.key,
+      asset_id: parsed.asset_id,
+      width: parsed.width,
+      height: parsed.height,
+      size: parsed.size,
+      url: `/site/${kind}?v=${encodeURIComponent(parsed.asset_id)}`,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export async function getSettings(env: Env): Promise<SiteSettings> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description')",
+    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media')",
   ).all<{ key: string; value: string }>();
   const map = new Map(rows.results.map((r) => [r.key, r.value]));
   return {
     site_name: map.get("site_name") || "Tiny Moments",
     site_description: map.get("site_description") || "",
+    site_timezone: map.get("site_timezone") || "Asia/Shanghai",
+    cover: parseSiteAsset(map.get("cover_media"), "cover"),
+    avatar: parseSiteAsset(map.get("avatar_media"), "avatar"),
   };
 }
+
+export async function setSetting(env: Env, key: string, value: string | null): Promise<void> {
+  if (value === null) {
+    await env.DB.prepare("DELETE FROM site_settings WHERE key = ?").bind(key).run();
+    return;
+  }
+  await env.DB.prepare(
+    `INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  )
+    .bind(key, value, Date.now())
+    .run();
+}
+
+// ------------------------------------------------------------------- posts
 
 export interface PostWithMedia extends PostRow {
   media: MediaRow[];
 }
 
+/** Attach only ready media (state machine: deleting/deleted/failed hidden). */
 export async function attachMedia(env: Env, posts: PostRow[]): Promise<PostWithMedia[]> {
   if (posts.length === 0) return [];
   const placeholders = posts.map(() => "?").join(",");
   const rows = await env.DB.prepare(
-    `SELECT * FROM media WHERE post_id IN (${placeholders}) ORDER BY sort_order ASC, created_at ASC`,
+    `SELECT * FROM media WHERE post_id IN (${placeholders}) AND status = 'ready'
+     ORDER BY sort_order ASC, created_at ASC`,
   )
     .bind(...posts.map((p) => p.id))
     .all<MediaRow>();
@@ -40,6 +90,7 @@ export async function attachMedia(env: Env, posts: PostRow[]): Promise<PostWithM
   return posts.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
 }
 
+/** Visible posts only: soft-deleted (deleted_at) posts never appear. */
 export async function listPosts(
   env: Env,
   cursorValue: string | null | undefined,
@@ -49,10 +100,12 @@ export async function listPosts(
   const query = cursor
     ? env.DB.prepare(
         `SELECT * FROM posts
-         WHERE created_at < ? OR (created_at = ? AND id < ?)
+         WHERE deleted_at IS NULL AND (created_at < ? OR (created_at = ? AND id < ?))
          ORDER BY created_at DESC, id DESC LIMIT ?`,
       ).bind(cursor.c, cursor.c, cursor.i, limit + 1)
-    : env.DB.prepare("SELECT * FROM posts ORDER BY created_at DESC, id DESC LIMIT ?").bind(limit + 1);
+    : env.DB.prepare(
+        "SELECT * FROM posts WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?",
+      ).bind(limit + 1);
   const rows = await query.all<PostRow>();
   const page = rows.results.slice(0, limit);
   const hasMore = rows.results.length > limit;
@@ -64,10 +117,33 @@ export async function listPosts(
 }
 
 export async function getPost(env: Env, id: string): Promise<PostWithMedia | null> {
-  const post = await env.DB.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first<PostRow>();
+  const post = await env.DB.prepare("SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL")
+    .bind(id)
+    .first<PostRow>();
   if (!post) return null;
   const [withMedia] = await attachMedia(env, [post]);
   return withMedia;
+}
+
+/** Admin edit view: same visibility rules (hidden posts are gone). */
+export const getPostForAdmin = getPost;
+
+export async function getSiteStats(env: Env): Promise<{
+  postCount: number;
+  imageCount: number;
+  latestAt: number | null;
+}> {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL) AS posts,
+            (SELECT COUNT(*) FROM media m JOIN posts p ON p.id = m.post_id
+              WHERE m.status = 'ready' AND p.deleted_at IS NULL) AS images,
+            (SELECT MAX(created_at) FROM posts WHERE deleted_at IS NULL) AS latest`,
+  ).first<{ posts: number; images: number; latest: number | null }>();
+  return {
+    postCount: row?.posts ?? 0,
+    imageCount: row?.images ?? 0,
+    latestAt: row?.latest ?? null,
+  };
 }
 
 /** Public URLs for an image's two versions (legacy rows share one URL). */
@@ -107,36 +183,74 @@ export function serializePost(post: PostWithMedia) {
         thumb_height: resolved.thumbHeight,
         mime_type: m.mime_type,
         file_size: resolved.displaySize,
+        display_size: resolved.displaySize,
+        thumb_size: resolved.thumbSize,
+        status: m.status,
         sort_order: m.sort_order,
       };
     }),
   };
 }
 
+// ------------------------------------------------------- state transitions
+
+/** Transition a media row's status with state-machine validation. */
+export async function transitionMedia(
+  env: Env,
+  table: "media" | "pending_uploads",
+  id: string,
+  to: MediaStatus,
+): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT status FROM ${table} WHERE id = ?`)
+    .bind(id)
+    .first<{ status: string }>();
+  if (!row) return false;
+  const from = (row.status || "ready") as MediaStatus;
+  if (!canTransition(from, to)) return false;
+  await env.DB.prepare(`UPDATE ${table} SET status = ?, updated_at = ? WHERE id = ?`)
+    .bind(to, Date.now(), id)
+    .run();
+  return true;
+}
+
 // ------------------------------------------------------------ R2 cleanup
 
-/** Is an R2 key still referenced by any media row or live pending upload? */
+/**
+ * Is an R2 key still referenced by live media, an unexpired staging upload,
+ * or the current cover/avatar setting? Rows already deleting/deleted/failed
+ * do not count as live references for their own cleanup.
+ */
 export async function isKeyReferenced(env: Env, r2Key: string): Promise<boolean> {
   const media = await env.DB.prepare(
-    "SELECT id FROM media WHERE r2_key = ? OR thumb_key = ? OR display_key = ? LIMIT 1",
+    `SELECT id FROM media
+     WHERE (r2_key = ? OR thumb_key = ? OR display_key = ?) AND status IN ('pending', 'ready')
+     LIMIT 1`,
   )
     .bind(r2Key, r2Key, r2Key)
     .first<{ id: string }>();
   if (media) return true;
   const pending = await env.DB.prepare(
     `SELECT id FROM pending_uploads
-     WHERE (r2_key = ? OR thumb_key = ? OR display_key = ?) AND expires_at > ? LIMIT 1`,
+     WHERE (r2_key = ? OR thumb_key = ? OR display_key = ?)
+       AND status IN ('pending', 'ready') AND expires_at > ? LIMIT 1`,
   )
     .bind(r2Key, r2Key, r2Key, Date.now())
     .first<{ id: string }>();
-  return pending !== null;
+  if (pending) return true;
+  const settings = await getSettings(env);
+  return settings.cover?.key === r2Key || settings.avatar?.key === r2Key;
 }
 
 /**
  * Delete an R2 object unless another record still references it (PRD 10.7
  * reference check); on delete failure record a retryable cleanup task.
  */
-export async function deleteR2OrQueue(env: Env, r2Key: string, reason: string): Promise<boolean> {
+export async function deleteR2OrQueue(
+  env: Env,
+  r2Key: string,
+  reason: string,
+  mediaId?: string,
+): Promise<boolean> {
   if (await isKeyReferenced(env, r2Key)) return true;
   try {
     await env.MEDIA.delete(r2Key);
@@ -144,22 +258,42 @@ export async function deleteR2OrQueue(env: Env, r2Key: string, reason: string): 
   } catch (error) {
     console.error("R2 delete failed, queued for cleanup", { r2Key, reason, error: String(error) });
     await env.DB.prepare(
-      "INSERT INTO cleanup_tasks (r2_key, reason, attempts, created_at) VALUES (?, ?, 0, ?)",
+      "INSERT INTO cleanup_tasks (r2_key, reason, attempts, created_at, media_id, last_error) VALUES (?, ?, 0, ?, ?, ?)",
     )
-      .bind(r2Key, reason, Date.now())
+      .bind(r2Key, reason, Date.now(), mediaId ?? null, String(error))
       .run();
     return false;
   }
 }
 
-/** Delete every object an image owns (thumb + display, or the legacy key). */
+/**
+ * Clean up every object an image owns (thumb + display, or legacy key).
+ * Returns true when all objects are gone (or still referenced elsewhere).
+ */
 export async function deleteMediaObjects(
   env: Env,
-  row: MediaRow,
+  row: MediaVersionFields & { id?: string },
   reason: string,
-): Promise<void> {
+): Promise<boolean> {
+  let allOk = true;
   for (const key of mediaObjectKeys(row)) {
-    await deleteR2OrQueue(env, key, reason);
+    if (!(await deleteR2OrQueue(env, key, reason, row.id))) allOk = false;
+  }
+  return allOk;
+}
+
+/**
+ * Move attached media to deleting (hidden immediately via status filter);
+ * actual R2 removal happens in runCleanup. Idempotent.
+ */
+export async function markMediaDeleting(env: Env, mediaIds: string[]): Promise<void> {
+  const now = Date.now();
+  for (const id of mediaIds) {
+    await env.DB.prepare(
+      "UPDATE media SET status = 'deleting', updated_at = ? WHERE id = ? AND status IN ('pending', 'ready', 'failed')",
+    )
+      .bind(now, id)
+      .run();
   }
 }
 
@@ -168,26 +302,51 @@ export async function deleteMediaObjects(
 export interface StorageStats extends StorageSummary {
   postCount: number;
   pendingUploads: number;
+  pendingMedia: number;
+  deletingMedia: number;
+  failedMedia: number;
   cleanupTasks: number;
+  coverBytes: number;
+  avatarBytes: number;
 }
 
 /** Admin storage statistics from D1 metadata (PRD 10.8). */
 export async function getStorageStats(env: Env): Promise<StorageStats> {
-  const [mediaRows, posts, pending, cleanup] = await Promise.all([
+  const [mediaRows, posts, pending, cleanup, settings] = await Promise.all([
     env.DB.prepare(
       `SELECT r2_key, mime_type, file_size, thumb_key, display_key, format,
-              width, height, thumb_width, thumb_height, display_size, thumb_size
+              width, height, thumb_width, thumb_height, display_size, thumb_size, status
        FROM media`,
     ).all<MediaRow>(),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM posts").first<{ n: number }>(),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM pending_uploads").first<{ n: number }>(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE deleted_at IS NULL").first<{
+      n: number;
+    }>(),
+    env.DB.prepare(
+      "SELECT status, COUNT(*) AS n FROM pending_uploads GROUP BY status",
+    ).all<{ status: string; n: number }>(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM cleanup_tasks").first<{ n: number }>(),
+    getSettings(env),
   ]);
+  const readyRows = mediaRows.results.filter((r) => r.status === "ready");
+  const summary = summarizeStorage(readyRows);
+  const countBy = (status: string) =>
+    mediaRows.results.filter((r) => r.status === status).length;
+  const pendingCount = pending.results
+    .filter((r) => r.status === "pending" || r.status === "ready")
+    .reduce((sum, r) => sum + r.n, 0);
+  const coverBytes = settings.cover?.size ?? 0;
+  const avatarBytes = settings.avatar?.size ?? 0;
   return {
-    ...summarizeStorage(mediaRows.results),
+    ...summary,
+    totalBytes: summary.totalBytes + coverBytes + avatarBytes,
     postCount: posts?.n ?? 0,
-    pendingUploads: pending?.n ?? 0,
+    pendingUploads: pendingCount,
+    pendingMedia: pendingCount + countBy("pending"),
+    deletingMedia: countBy("deleting"),
+    failedMedia: countBy("failed"),
     cleanupTasks: cleanup?.n ?? 0,
+    coverBytes,
+    avatarBytes,
   };
 }
 
@@ -196,15 +355,11 @@ export async function getStorageStats(env: Env): Promise<StorageStats> {
 const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_MAX_ATTEMPTS = 20;
 
-/**
- * Orphan patrol (PRD 10.7): list the moments/ namespace and delete objects
- * that no media row or live pending upload references and that are older
- * than the grace period (so in-flight uploads are never touched).
- */
-async function patrolOrphans(env: Env, now: number): Promise<number> {
+/** Referenced keys across live media, staging uploads and site settings. */
+async function referencedKeys(env: Env, now: number): Promise<Set<string>> {
   const referenced = new Set<string>();
   const mediaRows = await env.DB.prepare(
-    "SELECT r2_key, thumb_key, display_key FROM media",
+    "SELECT r2_key, thumb_key, display_key FROM media WHERE status IN ('pending', 'ready')",
   ).all<{ r2_key: string; thumb_key: string | null; display_key: string | null }>();
   for (const row of mediaRows.results) {
     referenced.add(row.r2_key);
@@ -212,7 +367,7 @@ async function patrolOrphans(env: Env, now: number): Promise<number> {
     if (row.display_key) referenced.add(row.display_key);
   }
   const pendingRows = await env.DB.prepare(
-    "SELECT r2_key, thumb_key, display_key FROM pending_uploads WHERE expires_at > ?",
+    "SELECT r2_key, thumb_key, display_key FROM pending_uploads WHERE status IN ('pending', 'ready') AND expires_at > ?",
   )
     .bind(now)
     .all<{ r2_key: string; thumb_key: string | null; display_key: string | null }>();
@@ -221,33 +376,48 @@ async function patrolOrphans(env: Env, now: number): Promise<number> {
     if (row.thumb_key) referenced.add(row.thumb_key);
     if (row.display_key) referenced.add(row.display_key);
   }
+  const settings = await getSettings(env);
+  if (settings.cover) referenced.add(settings.cover.key);
+  if (settings.avatar) referenced.add(settings.avatar.key);
+  return referenced;
+}
 
+/**
+ * Orphan patrol (PRD 10.7): scan moments/ and site/ namespaces and delete
+ * objects nothing references and older than the grace period (in-flight
+ * uploads are never touched).
+ */
+async function patrolOrphans(env: Env, now: number): Promise<number> {
+  const referenced = await referencedKeys(env, now);
   let removed = 0;
-  let cursor: string | undefined;
-  let scanned = 0;
-  do {
-    const page = await env.MEDIA.list({ prefix: "moments/", cursor, limit: 1000 });
-    for (const object of page.objects) {
-      scanned++;
-      if (referenced.has(object.key)) continue;
-      if (object.uploaded.getTime() > now - ORPHAN_GRACE_MS) continue;
-      if (removed >= 100) break;
-      if (await deleteR2OrQueue(env, object.key, "orphan patrol")) removed++;
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor && scanned < 5000 && removed < 100);
+  for (const prefix of ["moments/", "site/"]) {
+    let cursor: string | undefined;
+    let scanned = 0;
+    do {
+      const page = await env.MEDIA.list({ prefix, cursor, limit: 1000 });
+      for (const object of page.objects) {
+        scanned++;
+        if (referenced.has(object.key)) continue;
+        if (object.uploaded.getTime() > now - ORPHAN_GRACE_MS) continue;
+        if (removed >= 100) break;
+        if (await deleteR2OrQueue(env, object.key, "orphan patrol")) removed++;
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor && scanned < 5000 && removed < 100);
+  }
   return removed;
 }
 
 /**
- * Maintenance pass (PRD 10.7/15): expired sessions, stale pending uploads
- * (never attached to a post — both objects), queued R2 deletions with
- * attempt cap, and the orphan patrol. Runs from the daily cron trigger and
- * can be invoked by the admin API. Never touches published images.
+ * Maintenance pass (PRD 10.7/15): expired sessions, expired staging media,
+ * deleting/failed media cleanup with retry, queued R2 deletions with
+ * attempt cap, and the orphan patrol. Never touches published ready images.
  */
 export async function runCleanup(env: Env): Promise<{
   sessions: number;
   pendingUploads: number;
+  mediaCleaned: number;
+  mediaFailed: number;
   cleanupTasks: number;
   cleanupRemaining: number;
   orphansRemoved: number;
@@ -260,20 +430,52 @@ export async function runCleanup(env: Env): Promise<{
     .bind(now - 24 * 60 * 60 * 1000)
     .run();
 
+  // Expired staging uploads: pending/ready past retention -> deleting -> gone.
   const stale = await env.DB.prepare(
-    "SELECT * FROM pending_uploads WHERE expires_at <= ? LIMIT 100",
+    "SELECT * FROM pending_uploads WHERE expires_at <= ? AND status IN ('pending', 'ready') LIMIT 100",
   )
     .bind(now)
-    .all<MediaRow & { expires_at: number }>();
+    .all<PendingUploadRow>();
   let pendingRemoved = 0;
   for (const row of stale.results) {
-    // Delete the registration first so the reference check does not treat
-    // the expired pending row itself as a live reference.
-    await env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id).run();
-    for (const key of mediaObjectKeys(row)) {
-      await deleteR2OrQueue(env, key, "expired pending upload");
+    await transitionMedia(env, "pending_uploads", row.id, "deleting");
+    const ok = await deleteMediaObjects(env, row, "expired pending upload");
+    if (ok) {
+      await env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id).run();
+      pendingRemoved++;
+    } else {
+      await transitionMedia(env, "pending_uploads", row.id, "failed");
     }
-    pendingRemoved++;
+  }
+  // Retry failed staging cleanups.
+  const failedPending = await env.DB.prepare(
+    "SELECT * FROM pending_uploads WHERE status IN ('deleting', 'failed') LIMIT 100",
+  ).all<PendingUploadRow>();
+  for (const row of failedPending.results) {
+    await transitionMedia(env, "pending_uploads", row.id, "deleting");
+    if (await deleteMediaObjects(env, row, "pending cleanup retry")) {
+      await env.DB.prepare("DELETE FROM pending_uploads WHERE id = ?").bind(row.id).run();
+      pendingRemoved++;
+    } else {
+      await transitionMedia(env, "pending_uploads", row.id, "failed");
+    }
+  }
+
+  // Attached media in deleting/failed: remove objects, then tombstone.
+  const deleting = await env.DB.prepare(
+    "SELECT * FROM media WHERE status IN ('deleting', 'failed') LIMIT 100",
+  ).all<MediaRow>();
+  let mediaCleaned = 0;
+  let mediaFailed = 0;
+  for (const row of deleting.results) {
+    await transitionMedia(env, "media", row.id, "deleting");
+    if (await deleteMediaObjects(env, row, "media cleanup")) {
+      await transitionMedia(env, "media", row.id, "deleted");
+      mediaCleaned++;
+    } else {
+      await transitionMedia(env, "media", row.id, "failed");
+      mediaFailed++;
+    }
   }
 
   const tasks = await env.DB.prepare(
@@ -284,13 +486,11 @@ export async function runCleanup(env: Env): Promise<{
     .all<{ id: number; r2_key: string; attempts: number; last_attempt_at: number | null }>();
   let tasksDone = 0;
   for (const task of tasks.results) {
-    // Exponential-ish backoff between retries (1h, 2h, 4h … capped at 24h).
     if (task.last_attempt_at) {
       const backoff = Math.min(24, 2 ** Math.min(task.attempts, 5)) * 60 * 60 * 1000;
       if (now - task.last_attempt_at < backoff) continue;
     }
     if (await isKeyReferenced(env, task.r2_key)) {
-      // Referenced again — the queued deletion must not happen.
       await env.DB.prepare("DELETE FROM cleanup_tasks WHERE id = ?").bind(task.id).run();
       tasksDone++;
       continue;
@@ -299,11 +499,11 @@ export async function runCleanup(env: Env): Promise<{
       await env.MEDIA.delete(task.r2_key);
       await env.DB.prepare("DELETE FROM cleanup_tasks WHERE id = ?").bind(task.id).run();
       tasksDone++;
-    } catch {
+    } catch (error) {
       await env.DB.prepare(
-        "UPDATE cleanup_tasks SET attempts = attempts + 1, last_attempt_at = ? WHERE id = ?",
+        "UPDATE cleanup_tasks SET attempts = attempts + 1, last_attempt_at = ?, last_error = ? WHERE id = ?",
       )
-        .bind(now, task.id)
+        .bind(now, String(error), task.id)
         .run();
     }
   }
@@ -322,6 +522,8 @@ export async function runCleanup(env: Env): Promise<{
   return {
     sessions: sessions.meta.changes ?? 0,
     pendingUploads: pendingRemoved,
+    mediaCleaned,
+    mediaFailed,
     cleanupTasks: tasksDone,
     cleanupRemaining: remaining?.n ?? 0,
     orphansRemoved,

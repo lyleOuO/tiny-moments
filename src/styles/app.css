@@ -1,5 +1,13 @@
 /*
- * Tiny Moments V1.1 — Tailwind CSS 4 + daisyUI entry (PRD v1.1 sections 7.4-7.6).
+ * Tiny Moments V1.3 — project UI foundation layer (PRD v1.3 sections 4.1,
+ * 4.2, 4.4, 7.4, 7.6, 13).
+ *
+ * The public site is styled ONLY by Tailwind utilities + the tm- component
+ * classes below, driven by the --tm-* design tokens. daisyUI is kept for the
+ * admin / writing desk only, with a custom "tiny" theme whose colors and
+ * radii map onto the same tokens (never the daisyUI default theme, and no
+ * card / navbar / hero / carousel / stats / menu / drawer on public pages).
+ *
  * Compiled at build time by @tailwindcss/cli into public/dist/app-<hash>.css
  * and served by Workers Assets. No runtime CDN, no web fonts.
  */
@@ -9,34 +17,35 @@
   themes: tiny --default;
 }
 
-/* Single restrained light theme for the whole site (no theme switcher). */
+/* Admin-only daisyUI theme, mapped 1:1 onto the --tm-* tokens below so the
+   back office and the public site share one palette and one radius scale. */
 @plugin "daisyui/theme" {
   name: "tiny";
   default: true;
   color-scheme: light;
-  --color-base-100: #ffffff;
-  --color-base-200: #faf9f7;
-  --color-base-300: #e7e2d9;
-  --color-base-content: #1f2328;
-  --color-primary: #0f766e;
-  --color-primary-content: #ffffff;
-  --color-secondary: #475467;
-  --color-secondary-content: #ffffff;
-  --color-accent: #0f766e;
-  --color-accent-content: #ffffff;
-  --color-neutral: #344054;
-  --color-neutral-content: #ffffff;
-  --color-info: #175cd3;
-  --color-info-content: #ffffff;
-  --color-success: #067647;
-  --color-success-content: #ffffff;
-  --color-warning: #b54708;
-  --color-warning-content: #ffffff;
-  --color-error: #b42318;
-  --color-error-content: #ffffff;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.625rem;
-  --radius-box: 0.75rem;
+  --color-base-100: var(--tm-surface);
+  --color-base-200: var(--tm-bg);
+  --color-base-300: var(--tm-border);
+  --color-base-content: var(--tm-text);
+  --color-primary: var(--tm-primary);
+  --color-primary-content: var(--tm-primary-text);
+  --color-secondary: var(--tm-text-muted);
+  --color-secondary-content: var(--tm-primary-text);
+  --color-accent: var(--tm-primary);
+  --color-accent-content: var(--tm-primary-text);
+  --color-neutral: var(--tm-text);
+  --color-neutral-content: var(--tm-surface);
+  --color-info: var(--tm-info);
+  --color-info-content: var(--tm-primary-text);
+  --color-success: var(--tm-success);
+  --color-success-content: var(--tm-primary-text);
+  --color-warning: var(--tm-warning);
+  --color-warning-content: var(--tm-primary-text);
+  --color-error: var(--tm-danger);
+  --color-error-content: var(--tm-primary-text);
+  --radius-selector: var(--tm-radius-sm);
+  --radius-field: var(--tm-radius-md);
+  --radius-box: var(--tm-radius-lg);
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -56,45 +65,600 @@
 }
 
 @layer base {
+  /* ---- Design tokens (PRD 7.6): the single source of visual truth ---- */
+  :root {
+    /* Colors — one restrained light theme, body text contrast >= 4.5:1. */
+    --tm-bg: #faf9f7;
+    --tm-surface: #ffffff;
+    --tm-surface-muted: #f1eee8;
+    --tm-text: #1f2328;
+    --tm-text-muted: #59636f;
+    --tm-border: #e5e0d5;
+    --tm-primary: #0f766e;
+    --tm-primary-hover: #115e59;
+    --tm-primary-soft: #e2f2ef;
+    --tm-primary-text: #ffffff;
+    --tm-danger: #b42318;
+    --tm-danger-hover: #912018;
+    --tm-danger-soft: #fef3f2;
+    --tm-success: #067647;
+    --tm-success-soft: #ecfdf3;
+    --tm-warning: #b54708;
+    --tm-warning-soft: #fffaeb;
+    --tm-info: #175cd3;
+    --tm-info-soft: #eff8ff;
+    --tm-on-cover: #ffffff;
+    --tm-on-cover-muted: rgb(255 255 255 / 0.88);
+
+    /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
+    --tm-space-1: 0.25rem;
+    --tm-space-2: 0.5rem;
+    --tm-space-3: 0.75rem;
+    --tm-space-4: 1rem;
+    --tm-space-5: 1.5rem;
+    --tm-space-6: 2rem;
+
+    /* Radii. */
+    --tm-radius-sm: 6px;
+    --tm-radius-md: 10px;
+    --tm-radius-lg: 14px;
+    --tm-radius-full: 999px;
+
+    /* Type scale + line height. */
+    --tm-text-sm: 0.875rem;
+    --tm-text-base: 1rem;
+    --tm-text-lg: 1.125rem;
+    --tm-text-xl: 1.375rem;
+    --tm-text-2xl: 1.75rem;
+    --tm-leading: 1.7;
+
+    /* Shadows — only where needed (avatar, publish bar, dialogs). */
+    --tm-shadow-sm: 0 1px 2px rgb(31 35 40 / 0.08);
+    --tm-shadow-md: 0 8px 24px rgb(31 35 40 / 0.14);
+
+    /* Layout sizes (PRD 4.1 / 4.2). */
+    --tm-content-width: 680px;
+    --tm-page-gutter: 16px;
+    --tm-cover-height: 180px;
+    --tm-avatar-size: 56px;
+    --tm-touch-target: 44px;
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --tm-cover-height: 300px;
+      --tm-avatar-size: 72px;
+    }
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }
   body {
     font-family: var(--font-sans);
-    font-size: 16px;
-    line-height: 1.7;
-    background-color: var(--color-base-200);
-    color: var(--color-base-content);
+    font-size: var(--tm-text-base);
+    line-height: var(--tm-leading);
+    background-color: var(--tm-bg);
+    color: var(--tm-text);
+    min-height: 100dvh;
     overflow-x: hidden;
   }
-  /* Visible keyboard focus everywhere (PRD 12.4). */
+  ::selection {
+    background: var(--tm-primary-soft);
+  }
+  /* Visible keyboard focus everywhere (PRD 13.4). */
   :focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--tm-primary);
     outline-offset: 2px;
   }
-  /* Touch targets >= 44px (PRD 4.1 / 12.1), overriding daisyUI defaults. */
+  /* Admin daisyUI controls keep >= 44px touch targets (PRD 4.1 / 13.1). */
   .btn {
-    min-height: 2.75rem;
+    min-height: var(--tm-touch-target);
   }
   .input,
   .textarea,
   .select {
-    min-height: 2.75rem;
+    min-height: var(--tm-touch-target);
     font-size: 16px; /* prevents iOS Safari focus zoom */
   }
 }
 
 @layer components {
-  /* Safe-area helpers for notched phones / home indicator. */
-  .safe-x {
-    padding-left: max(1rem, env(safe-area-inset-left));
-    padding-right: max(1rem, env(safe-area-inset-right));
+  /* ---- Page frame -------------------------------------------------- */
+
+  /* Centered content column: 680px of content + 16px gutters each side
+     (safe-area aware), so the image `sizes` math in PRD 4.4 holds. */
+  .tm-shell {
+    width: 100%;
+    max-width: calc(var(--tm-content-width) + 2 * var(--tm-page-gutter));
+    margin-inline: auto;
+    padding-left: max(var(--tm-page-gutter), env(safe-area-inset-left));
+    padding-right: max(var(--tm-page-gutter), env(safe-area-inset-right));
   }
-  .safe-bottom {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  /* Writing desk / admin lists may breathe wider than the public column. */
+  .tm-shell-wide {
+    max-width: calc(1024px + 2 * var(--tm-page-gutter));
+  }
+  .tm-header {
+    padding-top: var(--tm-space-6);
+    padding-bottom: var(--tm-space-2);
+  }
+  .tm-site-name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    font-size: var(--tm-text-xl);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--tm-text);
+    text-decoration: none;
+  }
+  .tm-site-desc {
+    margin-top: calc(-1 * var(--tm-space-1));
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-main {
+    padding-top: var(--tm-space-4);
+    padding-bottom: var(--tm-space-6);
+  }
+  .tm-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tm-space-2) var(--tm-space-4);
+    border-top: 1px solid var(--tm-border);
+    padding-top: var(--tm-space-4);
+    padding-bottom: max(var(--tm-space-6), env(safe-area-inset-bottom));
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    color: var(--tm-primary);
+    text-decoration: none;
   }
 
-  /* Long posts are visually truncated on the timeline (server keeps full HTML). */
+  /* Safe-area helpers for notched phones / home indicator. */
+  .safe-x {
+    padding-left: max(var(--tm-page-gutter), env(safe-area-inset-left));
+    padding-right: max(var(--tm-page-gutter), env(safe-area-inset-right));
+  }
+  .safe-bottom {
+    padding-bottom: max(var(--tm-space-3), env(safe-area-inset-bottom));
+  }
+
+  /* ---- Buttons / forms / feedback ----------------------------------- */
+
+  .tm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--tm-space-2);
+    min-height: var(--tm-touch-target);
+    min-width: var(--tm-touch-target);
+    padding: 0 var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+    color: var(--tm-text);
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease,
+      opacity 0.15s ease;
+  }
+  .tm-btn:hover {
+    background: var(--tm-surface-muted);
+  }
+  .tm-btn-primary {
+    border-color: var(--tm-primary);
+    background: var(--tm-primary);
+    color: var(--tm-primary-text);
+  }
+  .tm-btn-primary:hover {
+    border-color: var(--tm-primary-hover);
+    background: var(--tm-primary-hover);
+  }
+  .tm-btn-secondary {
+    border-color: var(--tm-border);
+    background: var(--tm-surface);
+    color: var(--tm-text);
+  }
+  .tm-btn-danger {
+    border-color: var(--tm-danger);
+    background: var(--tm-danger);
+    color: var(--tm-primary-text);
+  }
+  .tm-btn-danger:hover {
+    border-color: var(--tm-danger-hover);
+    background: var(--tm-danger-hover);
+  }
+  .tm-btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--tm-primary);
+  }
+  .tm-btn-ghost:hover {
+    background: var(--tm-primary-soft);
+  }
+  .tm-btn-block {
+    display: flex;
+    width: 100%;
+  }
+  .tm-btn:disabled,
+  .tm-btn[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+  /* In-progress state: spinner + the label stays readable (PRD 13.3). */
+  .tm-btn.is-loading::after {
+    content: "";
+    width: 1em;
+    height: 1em;
+    flex: none;
+    border-radius: var(--tm-radius-full);
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    animation: tm-spin 0.7s linear infinite;
+  }
+
+  .tm-label {
+    display: block;
+    margin-bottom: var(--tm-space-2);
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    color: var(--tm-text);
+  }
+  .tm-input,
+  .tm-textarea {
+    display: block;
+    width: 100%;
+    min-height: var(--tm-touch-target);
+    padding: var(--tm-space-2) var(--tm-space-3);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+    color: var(--tm-text);
+    font: inherit;
+    font-size: 16px; /* prevents iOS Safari focus zoom */
+    line-height: 1.5;
+    outline: none;
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+  .tm-textarea {
+    min-height: 6rem;
+    line-height: 1.6;
+    resize: vertical;
+  }
+  .tm-input::placeholder,
+  .tm-textarea::placeholder {
+    color: var(--tm-text-muted);
+  }
+  .tm-input:focus,
+  .tm-textarea:focus {
+    border-color: var(--tm-primary);
+    box-shadow: 0 0 0 3px var(--tm-primary-soft);
+  }
+  .tm-input[aria-invalid="true"],
+  .tm-textarea[aria-invalid="true"] {
+    border-color: var(--tm-danger);
+  }
+  .tm-input:disabled,
+  .tm-textarea:disabled {
+    background: var(--tm-surface-muted);
+    color: var(--tm-text-muted);
+  }
+
+  .tm-divider {
+    border: none;
+    border-top: 1px solid var(--tm-border);
+    margin-block: var(--tm-space-4);
+  }
+
+  .tm-empty {
+    padding: var(--tm-space-6) var(--tm-space-4);
+    border: 1px dashed var(--tm-border);
+    border-radius: var(--tm-radius-lg);
+    background: var(--tm-surface);
+    color: var(--tm-text-muted);
+    text-align: center;
+  }
+  .tm-empty-title {
+    color: var(--tm-text);
+    font-size: var(--tm-text-lg);
+    font-weight: 600;
+  }
+
+  .tm-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--tm-space-2);
+    padding: var(--tm-space-3) var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+    color: var(--tm-text);
+    font-size: var(--tm-text-sm);
+    line-height: 1.6;
+  }
+  .tm-alert-success {
+    border-color: var(--tm-success);
+    background: var(--tm-success-soft);
+  }
+  .tm-alert-warning {
+    border-color: var(--tm-warning);
+    background: var(--tm-warning-soft);
+  }
+  .tm-alert-error {
+    border-color: var(--tm-danger);
+    background: var(--tm-danger-soft);
+  }
+  .tm-alert-info {
+    border-color: var(--tm-info);
+    background: var(--tm-info-soft);
+  }
+  .tm-alert[hidden] {
+    display: none;
+  }
+
+  .tm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--tm-space-1);
+    padding: 0.1rem 0.55rem;
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-surface-muted);
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.5;
+  }
+
+  /* Number + label pair for the profile info row (not daisyUI stats). */
+  .tm-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--tm-space-1);
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    white-space: nowrap;
+  }
+  .tm-stat strong,
+  .tm-stat-value {
+    color: var(--tm-text);
+    font-size: var(--tm-text-lg);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  /* ---- Cover + profile (PRD 4.2) ------------------------------------- */
+
+  .tm-profile {
+    margin-bottom: var(--tm-space-2);
+  }
+  .tm-cover {
+    position: relative;
+    height: var(--tm-cover-height);
+    overflow: hidden;
+    border-radius: var(--tm-radius-lg);
+    background: var(--tm-surface-muted);
+  }
+  /* No-cover fallback: primary-token gradient, same box, no collapse. */
+  .tm-cover-fallback {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      135deg,
+      var(--tm-primary) 0%,
+      var(--tm-primary-hover) 58%,
+      color-mix(in oklab, var(--tm-primary-hover) 72%, var(--tm-text)) 100%
+    );
+  }
+  .tm-cover-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+  }
+  /* Bottom scrim keeps identity text readable on any cover (PRD 4.2). */
+  .tm-cover::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 62%;
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / 0.58),
+      rgb(0 0 0 / 0.22) 55%,
+      transparent
+    );
+    pointer-events: none;
+  }
+  .tm-cover-identity {
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--tm-space-3);
+    padding: var(--tm-space-4);
+    color: var(--tm-on-cover);
+  }
+  .tm-avatar {
+    flex: none;
+    width: var(--tm-avatar-size);
+    height: var(--tm-avatar-size);
+    border: 2px solid var(--tm-surface);
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-primary-soft);
+    box-shadow: var(--tm-shadow-md);
+    object-fit: cover;
+  }
+  /* No-avatar placeholder: site-name initial on a token background. */
+  .tm-avatar-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--tm-primary);
+    color: var(--tm-primary-text);
+    font-size: var(--tm-text-xl);
+    font-weight: 700;
+    line-height: 1;
+  }
+  .tm-cover-text {
+    min-width: 0;
+    padding-bottom: var(--tm-space-1);
+  }
+  .tm-cover-name {
+    font-size: var(--tm-text-xl);
+    font-weight: 700;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+  }
+  @media (min-width: 768px) {
+    .tm-cover-name {
+      font-size: var(--tm-text-2xl);
+    }
+  }
+  .tm-cover-desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    color: var(--tm-on-cover-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.55;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+  }
+
+  /* Weibo-style info row: counts / latest update / RSS, no social chrome. */
+  .tm-profile-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tm-space-1) var(--tm-space-5);
+    min-height: var(--tm-touch-target);
+    padding-block: var(--tm-space-2);
+    border-bottom: 1px solid var(--tm-border);
+  }
+  .tm-profile-updated {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    white-space: nowrap;
+  }
+  .tm-profile-rss {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    margin-left: auto;
+    padding-inline: var(--tm-space-2);
+    margin-right: calc(-1 * var(--tm-space-2));
+    color: var(--tm-primary);
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .tm-profile-rss:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* ---- Feed: day groups + posts (PRD 4.2 / 4.3) ---------------------- */
+
+  .tm-feed {
+    display: block;
+  }
+  .tm-day-group {
+    margin-top: var(--tm-space-5);
+  }
+  .tm-day-group:first-child {
+    margin-top: var(--tm-space-3);
+  }
+  .tm-day-group-title {
+    font-size: var(--tm-text-lg);
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--tm-text);
+  }
+  .tm-day-group .tm-post + .tm-post {
+    border-top: 1px solid var(--tm-border);
+  }
+
+  .tm-post {
+    padding-block: var(--tm-space-4);
+    overflow-wrap: anywhere;
+  }
+  .tm-post-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tm-space-1) var(--tm-space-2);
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.5;
+  }
+  .tm-post-detail-link,
+  .tm-post-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    min-width: var(--tm-touch-target);
+    padding-inline: var(--tm-space-2);
+    color: var(--tm-primary);
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .tm-post-detail-link {
+    margin-left: auto;
+    margin-right: calc(-1 * var(--tm-space-2));
+    justify-content: center;
+  }
+  .tm-post-more {
+    margin-left: calc(-1 * var(--tm-space-2));
+  }
+  .tm-post-detail-link:hover,
+  .tm-post-more:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .tm-post-title {
+    margin-top: var(--tm-space-1);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .tm-post-title a {
+    color: var(--tm-text);
+    text-decoration: none;
+  }
+  .tm-post-title a:hover {
+    color: var(--tm-primary);
+  }
+  .tm-post-body {
+    margin-top: var(--tm-space-2);
+  }
+
+  /* Long posts are visually truncated on the timeline (full HTML stays in
+     the page; the detail page shows everything). */
   .is-truncated {
     max-height: 16em;
     overflow: hidden;
@@ -102,116 +666,358 @@
     -webkit-mask-image: linear-gradient(#000 78%, transparent);
   }
 
-  /* Broken image placeholder keeps the grid cell size (PRD 4.4). */
+  /* ---- Image grid (PRD 4.4) -------------------------------------------
+     1: natural ratio, contain, max 70dvh. 2 / 4: two columns.
+     3 and 5-12: three columns. Grid cells are 1:1, gap 6px (the sizes
+     attributes in image-grid.tsx are calibrated to exactly this). */
+  .tm-grid {
+    display: grid;
+    gap: 6px;
+    margin-top: var(--tm-space-3);
+  }
+  .tm-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tm-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tm-grid-single {
+    display: block;
+  }
+
+  /* One tappable image cell; app.ts / lightbox.ts hook onto these classes. */
+  .media-item {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface-muted);
+    cursor: zoom-in;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-grid-2 .media-item,
+  .tm-grid-3 .media-item {
+    aspect-ratio: 1 / 1;
+  }
+  .tm-grid-2 .media-item img,
+  .tm-grid-3 .media-item img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* Single image: the img width/height attributes reserve the ratio before
+     load (no inline style, CSP-safe); CSS only caps the box. */
+  .tm-grid-single .media-item {
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    border-radius: var(--tm-radius-lg);
+  }
+  .tm-grid-single .media-item img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 70dvh;
+    object-fit: contain;
+  }
+  .media-item img {
+    transition: opacity 0.2s ease;
+  }
+  /* Broken image: hide the glyph, keep the cell, show the placeholder. */
   .media-item img.is-broken {
     visibility: hidden;
+  }
+  .tm-grid-single .media-item:has(img.is-broken) {
+    min-width: min(100%, 240px);
+    min-height: 160px;
+  }
+  .media-error {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--tm-space-2);
+    background: var(--tm-surface-muted);
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    text-align: center;
   }
   .media-error[hidden] {
     display: none;
   }
 
-  /* ---- Markdown body (server-rendered, allowlisted HTML only) ---- */
-  .markdown {
+  /* ---- Markdown body (server-rendered, allowlisted HTML only) --------
+     tm-markdown is canonical; .markdown stays as a compatibility alias so
+     the writing-desk preview and older markup render identically. */
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) {
     overflow-wrap: anywhere;
+    font-size: var(--tm-text-base);
+    line-height: var(--tm-leading);
   }
-  .markdown > :first-child {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) > :first-child {
     margin-top: 0;
   }
-  .markdown > :last-child {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) > :last-child {
     margin-bottom: 0;
   }
-  .markdown p {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) p {
     margin: 0.55em 0;
   }
-  .markdown h1 {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) h1 {
     font-size: 1.45rem;
     font-weight: 700;
     line-height: 1.35;
     margin: 0.9em 0 0.45em;
   }
-  .markdown h2 {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) h2 {
     font-size: 1.25rem;
     font-weight: 700;
     line-height: 1.4;
     margin: 0.9em 0 0.45em;
   }
-  .markdown h3 {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) h3 {
     font-size: 1.1rem;
     font-weight: 700;
     line-height: 1.45;
     margin: 0.85em 0 0.4em;
   }
-  .markdown ul {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) ul {
     list-style: disc;
     padding-left: 1.4em;
     margin: 0.55em 0;
   }
-  .markdown ol {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) ol {
     list-style: decimal;
     padding-left: 1.4em;
     margin: 0.55em 0;
   }
-  .markdown li {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) li {
     margin: 0.2em 0;
   }
-  .markdown blockquote {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) blockquote {
     margin: 0.8em 0;
     padding: 0.2em 0.9em;
-    border-left: 3px solid var(--color-base-300);
-    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+    border-left: 3px solid var(--tm-border);
+    color: var(--tm-text-muted);
   }
-  .markdown a {
-    color: var(--color-primary);
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) a {
+    color: var(--tm-primary);
     text-decoration: underline;
     text-underline-offset: 2px;
+    overflow-wrap: anywhere;
   }
-  .markdown code {
-    background: var(--color-base-200);
-    border: 1px solid var(--color-base-300);
-    border-radius: 6px;
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) code {
+    background: var(--tm-surface-muted);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-sm);
     padding: 0.08em 0.35em;
     font-size: 0.92em;
   }
-  .markdown pre {
-    background: var(--color-base-200);
-    border: 1px solid var(--color-base-300);
-    border-radius: 10px;
-    padding: 0.8rem;
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) pre {
+    background: var(--tm-surface-muted);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    padding: var(--tm-space-3);
     overflow-x: auto;
     margin: 0.8em 0;
+    line-height: 1.6;
   }
-  .markdown pre code {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) pre code {
     background: none;
     border: none;
     padding: 0;
   }
-  .markdown table {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) table {
     border-collapse: collapse;
     display: block;
     overflow-x: auto;
     margin: 0.8em 0;
   }
-  .markdown th,
-  .markdown td {
-    border: 1px solid var(--color-base-300);
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) th,
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) td {
+    border: 1px solid var(--tm-border);
     padding: 0.35rem 0.6rem;
   }
-  .markdown hr {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) th {
+    background: var(--tm-surface-muted);
+    font-weight: 600;
+  }
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) hr {
     border: none;
-    border-top: 1px solid var(--color-base-300);
+    border-top: 1px solid var(--tm-border);
     margin: 1.2em 0;
   }
-  .markdown img {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) img {
     max-width: 100%;
     height: auto;
-    border-radius: 10px;
+    border-radius: var(--tm-radius-md);
   }
-  .markdown del {
+  :is(.tm-markdown, .markdown, .tm-editor .editor-preview) del {
     opacity: 0.75;
   }
 
-  /* ---- EasyMDE overrides (editor page only; higher specificity wins
-         over easymde.min.css which is loaded after app.css) ---- */
+  /* ---- Writing desk (PRD 5.3 / 5.4) ----------------------------------- */
+
+  /* Desktop: edit | preview split. Mobile: one pane, switched by tabs
+     (the inactive pane carries [hidden]; content and scroll survive). */
+  .tm-write {
+    display: grid;
+    gap: var(--tm-space-4);
+    align-items: start;
+  }
+  @media (min-width: 900px) {
+    .tm-write {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .tm-write-tabs {
+      display: none;
+    }
+  }
+  .tm-write-pane {
+    min-width: 0;
+  }
+  .tm-write-pane[hidden] {
+    display: none;
+  }
+  @media (min-width: 900px) {
+    /* Desktop split view always shows edit + preview side by side. */
+    .tm-write-pane[hidden] {
+      display: block;
+    }
+  }
+  .tm-back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    margin-inline-start: calc(var(--tm-space-2) * -1);
+    padding-inline: var(--tm-space-2);
+    color: var(--tm-primary);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-write-preview {
+    min-height: 12rem;
+    padding: var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+    overflow-wrap: anywhere;
+  }
+  .tm-write-tabs {
+    display: flex;
+    gap: var(--tm-space-2);
+  }
+  .tm-write-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tm-touch-target);
+    padding: 0 var(--tm-space-4);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-surface);
+    color: var(--tm-text-muted);
+    font: inherit;
+    font-size: var(--tm-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tm-write-tab[aria-selected="true"],
+  .tm-write-tab.is-active {
+    border-color: var(--tm-primary);
+    background: var(--tm-primary-soft);
+    color: var(--tm-primary);
+  }
+
+  /* Image upload queue: one row per image, state visible at a glance. */
+  .tm-queue {
+    display: grid;
+    gap: var(--tm-space-3);
+  }
+  .tm-queue-item {
+    display: flex;
+    align-items: center;
+    gap: var(--tm-space-3);
+    padding: var(--tm-space-3);
+    border: 1px solid var(--tm-border);
+    border-radius: var(--tm-radius-md);
+    background: var(--tm-surface);
+  }
+  .tm-queue-thumb {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border-radius: var(--tm-radius-sm);
+    background: var(--tm-surface-muted);
+    object-fit: cover;
+  }
+  .tm-queue-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .tm-queue-status {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .tm-queue-item[data-state="ready"] .tm-queue-status,
+  .tm-queue-item.is-ready .tm-queue-status {
+    color: var(--tm-success);
+  }
+  .tm-queue-item[data-state="failed"] .tm-queue-status,
+  .tm-queue-item.is-failed .tm-queue-status {
+    color: var(--tm-danger);
+  }
+  .tm-queue-item[data-state="failed"],
+  .tm-queue-item.is-failed {
+    border-color: var(--tm-danger);
+  }
+  .tm-queue-progress {
+    height: 6px;
+    margin-top: var(--tm-space-2);
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-surface-muted);
+    overflow: hidden;
+  }
+  .tm-queue-progress-bar {
+    height: 100%;
+    width: 0;
+    border-radius: var(--tm-radius-full);
+    background: var(--tm-primary);
+    transition: width 0.2s ease;
+  }
+
+  /* Sticky publish bar above the safe area (PRD 5.3). */
+  .tm-publish-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tm-space-2) var(--tm-space-3);
+    margin-top: var(--tm-space-4);
+    padding-top: var(--tm-space-3);
+    padding-bottom: max(var(--tm-space-3), env(safe-area-inset-bottom));
+    border-top: 1px solid var(--tm-border);
+    background: color-mix(in oklab, var(--tm-bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .tm-publish-status {
+    flex: 1;
+    min-width: 0;
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.55;
+  }
+
+  /* ---- EasyMDE overrides (editor page only; the .tm-editor prefix keeps
+         specificity above easymde.min.css, loaded after app.css) -------- */
   .tm-editor .EasyMDEContainer {
     font-size: 16px;
   }
@@ -220,11 +1026,11 @@
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    border-color: var(--color-base-300);
-    border-radius: 0.625rem 0.625rem 0 0;
-    background: var(--color-base-100);
+    border-color: var(--tm-border);
+    border-radius: var(--tm-radius-md) var(--tm-radius-md) 0 0;
+    background: var(--tm-surface);
     opacity: 1;
-    padding: 0.25rem;
+    padding: var(--tm-space-1);
     gap: 0.125rem;
   }
   .tm-editor .editor-toolbar button {
@@ -234,54 +1040,126 @@
     height: auto;
     padding: 0 0.55rem;
     font-size: 0.85rem;
-    color: var(--color-base-content);
-    border-radius: 0.5rem;
+    color: var(--tm-text);
+    border-radius: var(--tm-radius-sm);
   }
   .tm-editor .editor-toolbar button:hover,
   .tm-editor .editor-toolbar button.active {
-    background: var(--color-base-200);
-    border-color: var(--color-base-300);
+    background: var(--tm-surface-muted);
+    border-color: var(--tm-border);
   }
   .tm-editor .editor-toolbar i.separator {
     flex: none;
-    margin: 0 0.25rem;
+    margin: 0 var(--tm-space-1);
   }
   .tm-editor .CodeMirror {
     font-family: var(--font-sans);
     font-size: 16px;
-    line-height: 1.7;
-    border-color: var(--color-base-300);
-    border-radius: 0 0 0.625rem 0.625rem;
-    background: var(--color-base-100);
-    color: var(--color-base-content);
+    line-height: var(--tm-leading);
+    border-color: var(--tm-border);
+    border-radius: 0 0 var(--tm-radius-md) var(--tm-radius-md);
+    background: var(--tm-surface);
+    color: var(--tm-text);
     min-height: 12rem;
   }
   .tm-editor .CodeMirror-scroll {
     min-height: 12rem;
   }
   .tm-editor .editor-preview {
-    background: var(--color-base-100);
-    font-size: 16px;
-    line-height: 1.7;
-    padding: 1rem;
+    background: var(--tm-surface);
+    padding: var(--tm-space-4);
   }
   .tm-editor .editor-statusbar {
-    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    color: var(--tm-text-muted);
     font-size: 0.8rem;
-    padding: 0.35rem 0.25rem 0;
+    padding: var(--tm-space-1) var(--tm-space-1) 0;
   }
 
-  /* Drag-to-reorder feedback in the upload list. */
-  .photo-item.is-dragging {
+  /* Drag-to-reorder feedback in the upload queue. */
+  .photo-item.is-dragging,
+  .tm-queue-item.is-dragging {
     opacity: 0.45;
   }
-  .photo-item.is-drop-target {
-    outline: 2px dashed var(--color-primary);
+  .photo-item.is-drop-target,
+  .tm-queue-item.is-drop-target {
+    outline: 2px dashed var(--tm-primary);
     outline-offset: -2px;
+  }
+
+  /* Client-generated markup (load-more cards, queue rows, admin status). */
+  .tm-post-detail {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tm-touch-target);
+    margin-inline-start: auto;
+    color: var(--tm-primary);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-queue-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .tm-queue-meta,
+  .tm-queue-warning {
+    color: var(--tm-text-muted);
+    font-size: var(--tm-text-sm);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .tm-queue-warning {
+    color: var(--tm-warning);
+  }
+  .tm-queue-status.is-error {
+    color: var(--tm-danger);
+  }
+  progress.tm-queue-progress {
+    display: block;
+    width: 100%;
+    appearance: none;
+  }
+  progress.tm-queue-progress::-webkit-progress-bar {
+    background: var(--tm-surface-muted);
+    border-radius: var(--tm-radius-full);
+  }
+  progress.tm-queue-progress::-webkit-progress-value,
+  progress.tm-queue-progress::-moz-progress-bar {
+    background: var(--tm-primary);
+    border-radius: var(--tm-radius-full);
+  }
+  .tm-queue-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--tm-space-1);
+  }
+  .tm-queue-btn {
+    min-height: var(--tm-touch-target);
+    padding-inline: var(--tm-space-2);
+    border-radius: var(--tm-radius-sm);
+    color: var(--tm-primary);
+    font-size: var(--tm-text-sm);
+  }
+  .tm-editor.is-drop-active {
+    outline: 2px dashed var(--tm-primary);
+    outline-offset: 4px;
+  }
+  .tm-settings-status.is-error,
+  .tm-site-asset-status.is-error {
+    color: var(--tm-danger);
+  }
+  .tm-settings-status.is-success,
+  .tm-site-asset-status.is-success {
+    color: var(--tm-success);
   }
 }
 
-/* Respect reduced-motion: no non-essential transitions (PRD 12.2). */
+@keyframes tm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Respect reduced-motion: no non-essential transitions (PRD 13.2). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
