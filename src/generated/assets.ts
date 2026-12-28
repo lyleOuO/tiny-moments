@@ -6,7 +6,7 @@ export const ASSETS = {
   appJs: "/dist/app-WPA6FZFW.js",
   lightboxJs: "/dist/lightbox-RIMXK7VP.js",
   lightboxCss: "/dist/lightbox-HNR6ZPV2.css",
-  editorJs: "/dist/editor-V2GGV5CT.js",
+  editorJs: "/dist/editor-LWAPESQZ.js",
   editorCss: "/dist/editor-LCI4KVG7.css",
   adminJs: "/dist/admin-KLVLCISL.js",
   loginJs: "/dist/login-5AV7JOMI.js",

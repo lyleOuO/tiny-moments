@@ -62,18 +62,18 @@ let dirty = false;
 // ---- EasyMDE (text-labelled toolbar: no FontAwesome CDN, PRD 7.2) ----
 let previewToken = 0;
 const toolbar = [
-  { name: "bold", action: EasyMDE.toggleBold, className: "", title: "加粗", text: "B" },
-  { name: "italic", action: EasyMDE.toggleItalic, className: "", title: "斜体", text: "I" },
-  { name: "strikethrough", action: EasyMDE.toggleStrikethrough, className: "", title: "删除线", text: "S" },
+  { name: "bold", action: EasyMDE.toggleBold, className: "tm-tool-btn", title: "加粗", text: "B" },
+  { name: "italic", action: EasyMDE.toggleItalic, className: "tm-tool-btn", title: "斜体", text: "I" },
+  { name: "strikethrough", action: EasyMDE.toggleStrikethrough, className: "tm-tool-btn", title: "删除线", text: "S" },
   "|",
-  { name: "heading", action: EasyMDE.toggleHeadingSmaller, className: "", title: "标题", text: "标题" },
-  { name: "quote", action: EasyMDE.toggleBlockquote, className: "", title: "引用", text: "引用" },
-  { name: "unordered-list", action: EasyMDE.toggleUnorderedList, className: "", title: "无序列表", text: "• 列表" },
-  { name: "ordered-list", action: EasyMDE.toggleOrderedList, className: "", title: "有序列表", text: "1. 列表" },
+  { name: "heading", action: EasyMDE.toggleHeadingSmaller, className: "tm-tool-btn", title: "标题", text: "标题" },
+  { name: "quote", action: EasyMDE.toggleBlockquote, className: "tm-tool-btn", title: "引用", text: "引用" },
+  { name: "unordered-list", action: EasyMDE.toggleUnorderedList, className: "tm-tool-btn", title: "无序列表", text: "• 列表" },
+  { name: "ordered-list", action: EasyMDE.toggleOrderedList, className: "tm-tool-btn", title: "有序列表", text: "1. 列表" },
   "|",
-  { name: "link", action: EasyMDE.drawLink, className: "", title: "链接", text: "链接" },
-  { name: "code", action: EasyMDE.toggleCodeBlock, className: "", title: "代码", text: "代码" },
-  { name: "horizontal-rule", action: EasyMDE.drawHorizontalRule, className: "", title: "分割线", text: "—" },
+  { name: "link", action: EasyMDE.drawLink, className: "tm-tool-btn", title: "链接", text: "链接" },
+  { name: "code", action: EasyMDE.toggleCodeBlock, className: "tm-tool-btn", title: "代码", text: "代码" },
+  { name: "horizontal-rule", action: EasyMDE.drawHorizontalRule, className: "tm-tool-btn", title: "分割线", text: "—" },
   "|",
   {
     name: "preview",
@@ -85,7 +85,11 @@ const toolbar = [
   },
 ] as unknown as EasyMDE.Options["toolbar"];
 
-const editor = new EasyMDE({
+// If EasyMDE ever fails to initialise, fall back to the plain textarea so
+// uploading and publishing are never blocked by the editor widget.
+let editor: EasyMDE | null = null;
+try {
+  editor = new EasyMDE({
   element: contentInput,
   initialValue: initial.post?.content ?? contentInput.value,
   placeholder: "写点什么…支持 Markdown",
@@ -124,8 +128,15 @@ const editor = new EasyMDE({
       });
     return null; // async: we fill the preview element ourselves
   },
+  });
+} catch {
+  editor = null;
+  contentInput.hidden = false;
+}
+editor?.codemirror.on("change", () => {
+  dirty = true;
 });
-editor.codemirror.on("change", () => {
+contentInput.addEventListener("input", () => {
   dirty = true;
 });
 titleInput.addEventListener("input", () => {
@@ -381,7 +392,7 @@ form.addEventListener("submit", async (event) => {
     showError("有图片上传失败，请重试成功或移除后再发布。");
     return;
   }
-  const content = editor.value();
+  const content = editor ? editor.value() : contentInput.value;
   if (!content.trim() && items.length === 0) {
     showError("正文和图片不能同时为空。");
     return;
