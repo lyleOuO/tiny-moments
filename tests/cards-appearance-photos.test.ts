@@ -524,6 +524,17 @@ describe("footer two lines + system dark (2026-12-29 capsule removed)", () => {
     expect(css).toMatch(/\.tm-footer \{[^}]*text-align: center/);
     expect(css).toContain(".tm-avatar-link");
     expect(css).toContain(".tm-stat-link");
+    // Info-row alignment (2026-12-29 owner report): the image-count
+    // link must not stretch taller than the plain stats beside it, or
+    // its text sits above the 动态 baseline. Touch area expands via
+    // ::after only; the row aligns on the text baseline.
+    const statLink = css.match(/\.tm-stat-link \{([^}]*)\}/)?.[1] ?? "";
+    expect(statLink).not.toContain("min-height");
+    expect(statLink).not.toContain("padding");
+    expect(css).toMatch(/\.tm-stat-link::after \{[^}]*position: absolute/);
+    expect(css).toMatch(/\.tm-profile-meta \{[^}]*align-items: baseline/);
+    expect(css).toMatch(/\.tm-stat \{[^}]*line-height: 1\.3/);
+    expect(css).toMatch(/\.tm-profile-updated \{[^}]*line-height: 1\.3/);
     const appearance = readFileSync("src/lib/appearance.ts", "utf8");
     expect(appearance).not.toContain("data-theme");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
