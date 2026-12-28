@@ -130,7 +130,8 @@ pages.get("/", async (c) => {
               href={`/?month=${entry.key}`}
               aria-current={month?.key === entry.key ? "page" : undefined}
             >
-              {entry.year}年{entry.month}月 · {entry.count}
+              {entry.year}年{entry.month}月
+              <span class="tm-archive-count">{entry.count}</span>
             </a>
           ))}
         </nav>
@@ -147,7 +148,6 @@ pages.get("/", async (c) => {
       ) : null}
       {pinnedPosts.length > 0 ? (
         <section class="tm-pinned" aria-label="置顶动态">
-          <h2 class="tm-pinned-title">置顶</h2>
           <div class="tm-pinned-posts">
             {pinnedPosts.map((post) => (
               <PostCard post={post} located={post.id === locateId} />

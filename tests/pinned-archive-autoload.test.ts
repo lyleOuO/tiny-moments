@@ -203,14 +203,29 @@ describe("background veil + auto-load wiring (2026-12-29)", () => {
   const api = readFileSync("src/routes/api.ts", "utf8");
 
   it("background veil is thin; panel keeps text readable", () => {
-    expect(css).toContain("filter: blur(2px) saturate(0.96)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 18%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 42%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 72%, transparent)");
-    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 76%, transparent)");
-    expect(css).toContain("--tm-text-muted: #46505c");
+    // 2026-12-29 slimming: image unblurred, veil 6%/20%, panel
+    // 55%/60% inset 8px so the image frames the content on phones.
+    expect(css).toContain("filter: saturate(1.02)");
+    expect(css).not.toContain("blur(2px)");
+    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 6%, transparent)");
+    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 20%, transparent)");
+    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 55%, transparent)");
+    expect(css).toContain("background: color-mix(in srgb, var(--tm-bg) 60%, transparent)");
+    expect(css).toContain("width: calc(100% - 16px)");
+    expect(css).toContain("--tm-text-muted: #1f262e");
     expect(css).not.toContain("var(--tm-bg) 62%");
     expect(css).not.toContain("var(--tm-bg) 86%");
+  });
+
+  it("archive is one scrolling text row; pinned has no box or title", () => {
+    expect(css).toContain("flex-wrap: nowrap");
+    expect(css).toContain("overflow-x: auto");
+    expect(css).toContain("scrollbar-width: none");
+    expect(css).toContain(".tm-archive-chip.is-active");
+    expect(css).toContain("border-bottom-color: var(--tm-primary)");
+    expect(css).not.toContain(".tm-pinned-title");
+    expect(pages).not.toContain("tm-pinned-title");
+    expect(pages).toContain("tm-archive-count");
   });
 
   it("auto-load: observer, in-flight guard, failure stops auto retry, month scope", () => {
