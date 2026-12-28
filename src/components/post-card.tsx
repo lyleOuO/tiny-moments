@@ -1,58 +1,81 @@
+import { likelyLongPost } from "../lib/feed-layout";
 import { renderMarkdown } from "../lib/markdown";
-import { formatDateTime } from "../lib/util";
+import { formatDateTime, formatTimeOfDay } from "../lib/util";
 import type { PostWithMedia } from "../services/store";
 import { ImageGrid } from "./image-grid";
 
 /**
- * One moment in the timeline (PRD v1.3 sections 4.2 / 4.3): no heavy card
- * chrome — entries are separated by whitespace and a hairline divider from
- * the day group. In the feed the time is HH:mm only (the day group carries
- * the date); the detail page shows the full date/time and, when the post
- * was edited, the edit time. All classes are tm- foundation classes; the
- * body uses tm-markdown, the same rendering as the writing-desk preview.
- * Markdown HTML comes from the server-side allowlisted renderer only.
+ * One moment (PRD v1.4 sections 4.2 / 4.3 / 4.7): no title, no detail
+ * button. Feed bodies longer than 6 rendered lines collapse behind a
+ * 「全文」/「收起」 toggle that expands in place (app.ts measures and
+ * wires it; the full HTML is always in the page, so no-JS readers and
+ * search engines see everything). The footer row carries the 生成长图
+ * entry on the left and the post time on the far right. The detail
+ * page shows the full date/time and never collapses.
  */
-function formatTimeOfDay(ts: number): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(ts));
-}
-
 export function PostCard(props: { post: PostWithMedia; detail?: boolean }) {
   const { post, detail } = props;
-  const long = post.content.length > 600;
-  const truncated = !detail && long;
+  const hasBody = post.content.trim().length > 0;
+  const maybeLong = !detail && hasBody && likelyLongPost(post.content);
   return (
     <article class="tm-post" data-post-id={post.id}>
-      <div class="tm-post-meta">
-        <time datetime={new Date(post.created_at).toISOString()}>
-          {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
-        </time>
-        {!detail ? (
-          <a href={`/post/${post.id}`} class="tm-post-detail-link">
-            详情
-          </a>
-        ) : null}
-      </div>
-      {/* Moments have no title (2026-12-28 owner decision): body + images
-          only. Legacy posts.title values stay in the DB / exports but are
-          never rendered. No "编辑于" line either — with backdated posts
-          updated_at > created_at no longer implies an edit. */}
-      {post.content.trim() ? (
-        <div
-          class={`tm-markdown tm-post-body ${truncated ? "is-truncated" : ""}`}
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
-        />
-      ) : null}
-      {truncated ? (
-        <a href={`/post/${post.id}`} class="tm-post-more">
-          阅读全文
-        </a>
+      {hasBody ? (
+        detail ? (
+          <div
+            class="tm-markdown tm-post-body"
+            dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
+          />
+        ) : (
+          <div class="tm-post-body-wrap" data-collapsible>
+            <div
+              class={`tm-markdown tm-post-body${maybeLong ? " is-collapsed" : ""}`}
+              data-post-body
+              dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
+            />
+            <button
+              type="button"
+              class="tm-post-more"
+              data-expand-toggle
+              aria-expanded="false"
+              hidden
+            >
+              全文
+            </button>
+          </div>
+        )
       ) : null}
       <ImageGrid post={post} detail={detail} />
+      <div class="tm-post-footer">
+        <button
+          type="button"
+          class="tm-share-long"
+          data-share-long
+          data-post-id={post.id}
+          aria-label="生成分享长图"
+        >
+          <svg
+            class="tm-share-long-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="5" y="3" width="14" height="18" rx="2" />
+            <circle cx="10" cy="9" r="1.6" />
+            <path d="M5 17l4.5-4.5 3 3L16 12l3 3" />
+          </svg>
+          生成长图
+        </button>
+        <time
+          class="tm-post-time"
+          datetime={new Date(post.created_at).toISOString()}
+        >
+          {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
+        </time>
+      </div>
     </article>
   );
 }

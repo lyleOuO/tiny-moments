@@ -1146,6 +1146,23 @@ form?.addEventListener("submit", async (event) => {
 
 // --------------------------------------------------------------------- init
 
+// Logout lives in the admin nav (AdminShell) on every admin page,
+// including the writing desk (PRD v1.4 5.2).
+document.getElementById("logout")?.addEventListener("click", async (event) => {
+  const button = event.currentTarget as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    window.location.href = "/";
+  } catch {
+    window.location.href = "/login";
+  }
+});
+
 checkForDraft();
 setTab("edit");
 render();

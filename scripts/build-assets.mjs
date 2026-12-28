@@ -26,7 +26,16 @@ const distDir = join(root, "public", "dist");
 const manifestPath = join(root, "src", "generated", "assets.ts");
 const mode = process.argv[2] ?? "all";
 
-const CLIENT_ENTRIES = ["app", "lightbox", "editor", "admin", "login"];
+// key -> src/client/<file>.ts; "share" is the lazy long-image chunk
+// (PRD v1.4 4.7), injected on first 生成长图 click, never first-screen.
+const CLIENT_ENTRIES = [
+  { key: "app", file: "app" },
+  { key: "lightbox", file: "lightbox" },
+  { key: "editor", file: "editor" },
+  { key: "admin", file: "admin" },
+  { key: "login", file: "login" },
+  { key: "share", file: "share-image" },
+];
 
 function readManifest() {
   const fallback = {
@@ -38,6 +47,7 @@ function readManifest() {
     editorCss: "/dist/editor.css",
     adminJs: "/dist/admin.js",
     loginJs: "/dist/login.js",
+    shareJs: "/dist/share.js",
     webpEncoderJs: "/dist/webp-encoder.js",
     webpWasm: "/dist/webp_enc.wasm",
     webpWasmSimd: "/dist/webp_enc_simd.wasm",
@@ -65,6 +75,7 @@ export const ASSETS = {
   editorCss: ${JSON.stringify(assets.editorCss)},
   adminJs: ${JSON.stringify(assets.adminJs)},
   loginJs: ${JSON.stringify(assets.loginJs)},
+  shareJs: ${JSON.stringify(assets.shareJs)},
   webpEncoderJs: ${JSON.stringify(assets.webpEncoderJs)},
   webpWasm: ${JSON.stringify(assets.webpWasm)},
   webpWasmSimd: ${JSON.stringify(assets.webpWasmSimd)},
@@ -102,9 +113,9 @@ function buildCss(assets) {
 
 async function buildJs(assets) {
   mkdirSync(distDir, { recursive: true });
-  removeMatching(/^(app|admin|login|webp-encoder|chunk)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$|^webp_enc(_simd)?-[A-Za-z0-9]+\.wasm$/);
+  removeMatching(/^(app|admin|login|share|webp-encoder|chunk)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$|^webp_enc(_simd)?-[A-Za-z0-9]+\.wasm$/);
   const result = await esbuild.build({
-    entryPoints: CLIENT_ENTRIES.map((name) => join(root, "src", "client", `${name}.ts`)),
+    entryPoints: CLIENT_ENTRIES.map((entry) => join(root, "src", "client", `${entry.file}.ts`)),
     bundle: true,
     minify: true,
     format: "iife",
@@ -115,19 +126,26 @@ async function buildJs(assets) {
     logLevel: "info",
   });
   const outputs = Object.entries(result.metafile.outputs);
-  for (const name of CLIENT_ENTRIES) {
+  for (const entry of CLIENT_ENTRIES) {
     const jsEntry = outputs.find(
-      ([, meta]) => meta.entryPoint?.endsWith(`src/client/${name}.ts`),
+      ([, meta]) => meta.entryPoint?.endsWith(`src/client/${entry.file}.ts`),
     );
-    if (!jsEntry) throw new Error(`esbuild did not emit ${name}.js`);
+    if (!jsEntry) throw new Error(`esbuild did not emit ${entry.key}.js`);
     const jsFile = jsEntry[0].split("/").pop();
-    assets[`${name}Js`] = `/dist/${jsFile}`;
+    // Rename share-image-<hash>.js to share-<hash>.js for a stable,
+    // recognisable lazy-chunk name in the network panel.
+    let outFile = jsFile;
+    if (entry.key === "share" && jsFile.startsWith("share-image-")) {
+      outFile = `share-${jsFile.slice("share-image-".length)}`;
+      renameSync(join(distDir, jsFile), join(distDir, outFile));
+    }
+    assets[`${entry.key}Js`] = `/dist/${outFile}`;
     // esbuild hashes the CSS bundle separately from the JS bundle.
     const cssEntry = outputs.find(([path]) => {
       const file = path.split("/").pop();
-      return file.startsWith(`${name}-`) && file.endsWith(".css");
+      return file.startsWith(`${entry.file}-`) && file.endsWith(".css");
     });
-    if (cssEntry) assets[`${name}Css`] = `/dist/${cssEntry[0].split("/").pop()}`;
+    if (cssEntry) assets[`${entry.key}Css`] = `/dist/${cssEntry[0].split("/").pop()}`;
   }
 }
 

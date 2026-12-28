@@ -1,6 +1,10 @@
 /**
- * Public pages (PRD v1.3 4.2 / 4.5 / 10.6).
+ * Public pages (PRD v1.4 4.2 / 4.4 / 4.5 / 4.7 / 10.6).
  *
+ * - Long-post collapse: bodies over 6 rendered lines fold behind a
+ *   「全文」/「收起」 toggle that expands in place (no detail button).
+ * - 生成长图 entry: the share-image chunk (Canvas + QR) is injected on
+ *   first click only, never in the first-screen bundle.
  * - Broken-image placeholders.
  * - Cursor "load more" that appends into the date-grouped timeline,
  *   merging into the last day group when the next page starts on the
@@ -11,6 +15,15 @@
  *   click degrades to opening the display image in a new window.
  * EasyMDE is never loaded here.
  */
+
+import {
+  gridColumnsForCount,
+  isOverflowingLines,
+  likelyLongPost,
+  overflowImageCount,
+  sizesForCount,
+  visibleImageCount,
+} from "../lib/feed-layout";
 
 const TIME_ZONE = "Asia/Shanghai";
 
@@ -59,20 +72,7 @@ export function timeLabel(timestamp: number): string {
   return timeFormat.format(new Date(timestamp));
 }
 
-/** Grid `sizes` per column count (PRD 4.4: 680px column, 16px margins, 6px gaps). */
-export function sizesForCount(count: number): string {
-  if (count === 1) return "(max-width: 712px) calc(100vw - 32px), 680px";
-  if (count === 2 || count === 4) {
-    return "(max-width: 712px) calc((100vw - 38px) / 2), 337px";
-  }
-  return "(max-width: 712px) calc((100vw - 44px) / 3), 218px";
-}
-
-export function gridColumnsForCount(count: number): 1 | 2 | 3 {
-  if (count === 1) return 1;
-  if (count === 2 || count === 4) return 2;
-  return 3;
-}
+export { gridColumnsForCount, sizesForCount };
 
 // ------------------------------------------------------- broken-image note
 
@@ -106,6 +106,7 @@ export function watchBrokenImages(root: QueryRoot): void {
 interface TmAssets {
   lightboxJs?: string;
   lightboxCss?: string;
+  shareJs?: string;
 }
 
 function readAssets(): TmAssets | null {
@@ -238,6 +239,133 @@ function installLightboxInterception(): void {
   );
 }
 
+// ------------------------------------------------------- 全文 collapse
+
+/**
+ * Measure each feed body; only bodies taller than 6 lines keep the
+ * collapsed class and reveal their 「全文」 button (PRD 4.2). Short
+ * bodies that the server pre-collapsed on estimate are expanded again.
+ */
+export function initCollapsibles(root: QueryRoot): void {
+  root
+    .querySelectorAll<HTMLElement>("[data-collapsible]")
+    .forEach((wrap) => {
+      if (wrap.dataset.collapseReady === "1") return;
+      const body = wrap.querySelector<HTMLElement>("[data-post-body]");
+      const toggle = wrap.querySelector<HTMLButtonElement>(
+        "[data-expand-toggle]",
+      );
+      if (!body || !toggle) return;
+      wrap.dataset.collapseReady = "1";
+      const style = window.getComputedStyle(body);
+      const lineHeight =
+        parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.7;
+      if (isOverflowingLines(body.scrollHeight, lineHeight)) {
+        body.classList.add("is-collapsed");
+        toggle.hidden = false;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.textContent = "全文";
+      } else {
+        body.classList.remove("is-collapsed");
+        toggle.hidden = true;
+      }
+    });
+}
+
+function installExpandToggle(): void {
+  document.addEventListener("click", (event) => {
+    const target = event.target as Element | null;
+    const toggle = target?.closest?.(
+      "[data-expand-toggle]",
+    ) as HTMLButtonElement | null;
+    if (!toggle) return;
+    const wrap = toggle.closest<HTMLElement>("[data-collapsible]");
+    const body = wrap?.querySelector<HTMLElement>("[data-post-body]");
+    if (!wrap || !body) return;
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    if (expanded) {
+      body.classList.add("is-collapsed");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.textContent = "全文";
+      // If the post top has scrolled out of view, bring it back (PRD 4.2).
+      const article = wrap.closest<HTMLElement>(".tm-post");
+      if (article && article.getBoundingClientRect().top < 0) {
+        article.scrollIntoView({ block: "start" });
+      }
+    } else {
+      body.classList.remove("is-collapsed");
+      toggle.setAttribute("aria-expanded", "true");
+      toggle.textContent = "收起";
+    }
+  });
+}
+
+// ------------------------------------------------------ share long image
+
+let shareReady = false;
+let sharePromise: Promise<void> | null = null;
+
+function ensureShareChunk(): Promise<void> {
+  if (shareReady) return Promise.resolve();
+  if ((window as unknown as { __tmShareReady?: boolean }).__tmShareReady) {
+    shareReady = true;
+    return Promise.resolve();
+  }
+  if (sharePromise) return sharePromise;
+  const assets = readAssets();
+  if (!assets?.shareJs) {
+    return Promise.reject(new Error("share assets not configured"));
+  }
+  const jsUrl = assets.shareJs;
+  sharePromise = new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = jsUrl;
+    script.async = true;
+    script.dataset.tmShareJs = "1";
+    script.addEventListener("load", () => {
+      shareReady = true;
+      resolve();
+    });
+    script.addEventListener("error", () => {
+      script.remove();
+      sharePromise = null;
+      reject(new Error("share chunk failed to load"));
+    });
+    document.head.appendChild(script);
+  });
+  return sharePromise;
+}
+
+function installShareLong(): void {
+  document.addEventListener("click", (event) => {
+    const target = event.target as Element | null;
+    const button = target?.closest?.(
+      "[data-share-long]",
+    ) as HTMLButtonElement | null;
+    if (!button || button.disabled) return;
+    const postId = button.dataset.postId;
+    if (!postId) return;
+    button.disabled = true;
+    ensureShareChunk()
+      .then(() => {
+        button.disabled = false;
+        window.dispatchEvent(
+          new CustomEvent("tm:share-long", {
+            detail: { postId, trigger: button },
+          }),
+        );
+      })
+      .catch(() => {
+        button.disabled = false;
+        const original = button.innerHTML;
+        button.textContent = "加载失败，请重试";
+        window.setTimeout(() => {
+          button.innerHTML = original;
+        }, 2400);
+      });
+  });
+}
+
 // --------------------------------------------------------------- load more
 
 interface ApiMedia {
@@ -254,6 +382,7 @@ interface ApiMedia {
 interface ApiPost {
   id: string;
   title: string | null;
+  content?: string;
   content_html: string;
   created_at: number;
   media: ApiMedia[];
@@ -276,14 +405,22 @@ const escapeHtml = (value: string): string =>
 // appended posts look identical and join the lightbox delegation.
 function mediaHtml(post: ApiPost): string {
   if (!post.media?.length) return "";
-  const count = post.media.length;
-  const cols = gridColumnsForCount(count);
-  const sizes = sizesForCount(count);
-  const altFor = (i: number) => `动态图片 ${i + 1}`;
+  const total = post.media.length;
+  const visible = visibleImageCount(total);
+  const overflow = overflowImageCount(total);
+  const cols = gridColumnsForCount(total);
+  const sizes = sizesForCount(total);
   const cell = (m: ApiMedia, i: number) => {
     const displayUrl = m.display_url || m.url || m.thumb_url;
-    const thumbUrl = m.thumb_url || displayUrl;
     const known = Boolean(m.width && m.height);
+    const pswp = `data-pswp-width="${m.width ?? 1200}" data-pswp-height="${m.height ?? 1200}"${
+      known ? ' data-pswp-known="1"' : ' data-pswp-fallback="natural"'
+    }`;
+    if (i >= visible) {
+      // Hidden lightbox anchor only: no <img>, no grid request (PRD 4.4).
+      return `<a href="${escapeHtml(displayUrl)}" class="tm-lightbox-hidden" data-lightbox-item data-index="${i}" ${pswp} aria-hidden="true" tabindex="-1"></a>`;
+    }
+    const thumbUrl = m.thumb_url || displayUrl;
     const thumbW = m.thumb_width ?? 640;
     const srcset =
       thumbUrl !== displayUrl
@@ -295,16 +432,16 @@ function mediaHtml(post: ApiPost): string {
       m.thumb_width && m.thumb_height
         ? ` width="${m.thumb_width}" height="${m.thumb_height}"`
         : "";
-    const pswp = `data-pswp-width="${m.width ?? 1200}" data-pswp-height="${m.height ?? 1200}"${
-      known ? ' data-pswp-known="1"' : ' data-pswp-fallback="natural"'
-    }`;
-    const ratio =
-      cols === 1 && known
-        ? ` style="aspect-ratio: ${m.width} / ${m.height}"`
-        : "";
-    const imgClass =
-      cols === 1 ? "tm-media-img tm-media-img--single" : "tm-media-img";
-    return `<a href="${escapeHtml(displayUrl)}" class="tm-media-item media-item" data-lightbox-item data-index="${i}" ${pswp} aria-label="查看${cols === 1 ? "大图" : `第 ${i + 1} 张图片`}"${ratio}><img src="${escapeHtml(thumbUrl)}"${srcset}${dims} alt="${altFor(i)}" loading="lazy" decoding="async" class="${imgClass}" /><span class="tm-media-error media-error" hidden>图片加载失败</span></a>`;
+    const isOverflowCell = overflow > 0 && i === visible - 1;
+    const label = isOverflowCell
+      ? `查看全部 ${total} 张图片，还有 ${overflow} 张未显示`
+      : total === 1
+        ? "查看大图"
+        : `查看第 ${i + 1} 张图片`;
+    const overlay = isOverflowCell
+      ? `<span class="tm-grid-more" aria-hidden="true">+${overflow}</span>`
+      : "";
+    return `<a href="${escapeHtml(displayUrl)}" class="media-item" data-lightbox-item data-index="${i}" ${pswp} aria-label="${label}"><img src="${escapeHtml(thumbUrl)}"${srcset}${dims} alt="动态图片 ${i + 1}" loading="lazy" decoding="async" /><span class="media-error" hidden>图片加载失败</span>${overlay}</a>`;
   };
   const cells = post.media.map((m, i) => cell(m, i)).join("");
   const gridClass =
@@ -312,13 +449,19 @@ function mediaHtml(post: ApiPost): string {
   return `<div class="${gridClass}" data-lightbox-group>${cells}</div>`;
 }
 
+const SHARE_ICON =
+  '<svg class="tm-share-long-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2" /><circle cx="10" cy="9" r="1.6" /><path d="M5 17l4.5-4.5 3 3L16 12l3 3" /></svg>';
+
 function cardHtml(post: ApiPost): string {
   const id = escapeHtml(post.id);
   // content_html is sanitized by the server-side restricted renderer.
-  const body = post.content_html?.trim()
-    ? `<div class="tm-markdown">${post.content_html}</div>`
+  const hasBody = Boolean(post.content_html?.trim());
+  const maybeLong = hasBody && likelyLongPost(post.content ?? "");
+  const body = hasBody
+    ? `<div class="tm-post-body-wrap" data-collapsible><div class="tm-markdown tm-post-body${maybeLong ? " is-collapsed" : ""}" data-post-body>${post.content_html}</div><button type="button" class="tm-post-more" data-expand-toggle aria-expanded="false" hidden>全文</button></div>`
     : "";
-  return `<article class="tm-post" data-post-id="${id}"><div class="tm-post-meta"><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time><a href="/post/${id}" class="tm-post-detail">详情</a></div>${body}${mediaHtml(post)}</article>`;
+  const footer = `<div class="tm-post-footer"><button type="button" class="tm-share-long" data-share-long data-post-id="${id}" aria-label="生成分享长图">${SHARE_ICON}生成长图</button><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time></div>`;
+  return `<article class="tm-post" data-post-id="${id}">${body}${mediaHtml(post)}${footer}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {
@@ -354,6 +497,7 @@ function appendPost(timeline: HTMLElement, post: ApiPost): void {
   if (!node) return;
   watchBrokenImages(node);
   container.appendChild(node);
+  initCollapsibles(node);
 }
 
 function installLoadMore(): void {
@@ -427,5 +571,8 @@ if (typeof document !== "undefined") {
     true,
   );
   installLightboxInterception();
+  installExpandToggle();
+  installShareLong();
   installLoadMore();
+  initCollapsibles(document);
 }

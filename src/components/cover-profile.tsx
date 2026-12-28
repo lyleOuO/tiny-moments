@@ -2,7 +2,8 @@ import type { SiteSettings } from "../types";
 
 /**
  * Home identity block (PRD v1.3 section 4.2): WeChat-style cover with the
- * avatar / site name / one-line description overlaid bottom-left, then a
+ * avatar / site name / one-line description overlaid bottom-right
+ * (PRD v1.4: avatar far right, name/description right-aligned), then a
  * Weibo-style info row (post count, image count, latest update).
  * Deliberately no social chrome: no follow button, follower counts,
  * badges, like / comment / share entries, or visitor counts.
@@ -57,6 +58,12 @@ export function CoverProfile(props: {
           <div class="tm-cover-fallback" aria-hidden="true"></div>
         )}
         <div class="tm-cover-identity">
+          <div class="tm-cover-text">
+            <h1 class="tm-cover-name">{settings.site_name}</h1>
+            {settings.site_description ? (
+              <p class="tm-cover-desc">{settings.site_description}</p>
+            ) : null}
+          </div>
           {settings.avatar ? (
             <img
               class="tm-avatar"
@@ -71,12 +78,6 @@ export function CoverProfile(props: {
               {initial}
             </span>
           )}
-          <div class="tm-cover-text">
-            <h1 class="tm-cover-name">{settings.site_name}</h1>
-            {settings.site_description ? (
-              <p class="tm-cover-desc">{settings.site_description}</p>
-            ) : null}
-          </div>
         </div>
       </div>
       <div class="tm-profile-meta">

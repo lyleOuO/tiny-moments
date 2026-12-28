@@ -87,6 +87,11 @@ export function Layout(props: {
           </>
         ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
+        {kind === "public" ? (
+          <noscript>
+            <style>{".tm-post-body.is-collapsed{max-height:none;overflow:visible;-webkit-mask-image:none;mask-image:none}"}</style>
+          </noscript>
+        ) : null}
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
       <body>
@@ -106,8 +111,10 @@ export function Layout(props: {
         </footer>
         {kind === "public" ? (
           <>
-            {/* Lightbox asset URLs for app.ts to load on first image click;
-                the lightbox itself is never in the first-screen HTML. */}
+            {/* Lazy chunk URLs for app.ts (lightbox on first image click,
+                share long image on first 生成长图 click); neither chunk
+                is referenced by the first-screen HTML. Site identity
+                rides along for the long-image header. */}
             <script
               type="application/json"
               id="tm-assets"
@@ -115,6 +122,10 @@ export function Layout(props: {
                 __html: jsonForHtml({
                   lightboxJs: ASSETS.lightboxJs,
                   lightboxCss: ASSETS.lightboxCss,
+                  shareJs: ASSETS.shareJs,
+                  siteName: settings.site_name,
+                  avatarUrl: settings.avatar?.url ?? null,
+                  siteTimezone: settings.site_timezone,
                 }),
               }}
             />

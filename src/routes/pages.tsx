@@ -255,60 +255,31 @@ pages.get("/login", async (c) => {
   );
 });
 
+/**
+ * Admin four sections (PRD v1.4 5.2): 动态 /admin, 写作台 /admin/new
+ * (+ edit), 站点 /admin/settings, 数据 /admin/data. Every feature of
+ * the old single admin page lives in exactly one section; unauthenticated
+ * access to any of them redirects to /login.
+ */
 pages.get("/admin", async (c) => {
   if (!(await isAdmin(c))) return c.redirect("/login");
   const settings = await getSettings(c.env);
   const { posts } = await listPosts(c.env, null, 50);
-  const stats = await getStorageStats(c.env);
-  const fmtBytes = (n: number) =>
-    n >= 1024 * 1024 * 1024
-      ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
-      : n >= 1024 * 1024
-        ? `${(n / 1024 / 1024).toFixed(1)} MB`
-        : `${(n / 1024).toFixed(0)} KB`;
   return c.html(
     <Layout
       settings={settings}
       kind="admin"
-      meta={{ title: `管理后台 · ${settings.site_name}`, description: "管理后台" }}
+      meta={{ title: `动态 · ${settings.site_name}`, description: "管理后台 · 动态" }}
     >
       <AdminShell
-        heading="管理后台"
-        actions={
-          <>
-            <a class="btn btn-primary" href="/admin/new">
-              ＋ 新建动态
-            </a>
-            <a class="btn btn-ghost" href="/">
-              查看公开页
-            </a>
-            <button type="button" class="btn btn-ghost" id="logout">
-              退出登录
-            </button>
-          </>
-        }
+        heading="动态"
+        section="posts"
+        actions={(
+          <a class="btn btn-primary" href="/admin/new">
+            ＋ 写动态
+          </a>
+        )}
       >
-        <section class="card mb-4 border border-base-300 bg-base-100" aria-label="存储统计">
-          <div class="card-body">
-            <h2 class="card-title text-lg">存储统计</h2>
-            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
-              <div><dt class="opacity-60">动态总数</dt><dd class="text-base font-semibold" id="stat-posts">{stats.postCount}</dd></div>
-              <div><dt class="opacity-60">图片总数</dt><dd class="text-base font-semibold" id="stat-images">{stats.imageCount}</dd></div>
-              <div><dt class="opacity-60">总占用</dt><dd class="text-base font-semibold" id="stat-total">{fmtBytes(stats.totalBytes)}</dd></div>
-              <div><dt class="opacity-60">缩略图 thumb</dt><dd id="stat-thumb">{fmtBytes(stats.thumbBytes)}</dd></div>
-              <div><dt class="opacity-60">高清图 display</dt><dd id="stat-display">{fmtBytes(stats.displayBytes)}</dd></div>
-              <div><dt class="opacity-60">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
-              <div><dt class="opacity-60">封面</dt><dd id="stat-cover">{fmtBytes(stats.coverBytes)}</dd></div>
-              <div><dt class="opacity-60">头像</dt><dd id="stat-avatar">{fmtBytes(stats.avatarBytes)}</dd></div>
-              <div><dt class="opacity-60">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
-              <div><dt class="opacity-60">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
-              <div><dt class="opacity-60">删除中图片</dt><dd id="stat-deleting">{stats.deletingMedia}</dd></div>
-              <div><dt class="opacity-60">清理失败</dt><dd id="stat-failed">{stats.failedMedia}</dd></div>
-            </dl>
-            <p class="text-sm opacity-60">按 D1 图片元数据汇总，与 R2 控制台实际用量可能略有偏差（暂存与待清理对象等）。删除动态后图片先隐藏、再由维护任务异步清理。</p>
-          </div>
-        </section>
-
         <section class="card border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">已发布动态</h2>
@@ -318,7 +289,7 @@ pages.get("/admin", async (c) => {
               <ul class="divide-y divide-base-300">
                 {posts.map((p) => {
                   const label =
-                    excerptFromMarkdown(p.content, 60) || p.title || "（图片动态）";
+                    excerptFromMarkdown(p.content, 60) || "（图片动态）";
                   return (
                     <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
                       <div class="flex min-w-0 flex-col">
@@ -354,7 +325,47 @@ pages.get("/admin", async (c) => {
           </div>
         </section>
 
-        <section class="card mt-4 border border-base-300 bg-base-100">
+        <dialog id="delete-dialog" class="modal" aria-labelledby="delete-dialog-title">
+          <div class="modal-box">
+            <h3 id="delete-dialog-title" class="text-lg font-bold">
+              删除这篇动态？
+            </h3>
+            <p class="py-4" id="delete-dialog-text">
+              动态会立即隐藏，关联图片随后异步清理，此操作不可恢复。
+            </p>
+            <p class="text-error" id="delete-dialog-error" role="alert" hidden></p>
+            <div class="modal-action">
+              <form method="dialog">
+                <button class="btn btn-ghost" id="delete-cancel">
+                  取消
+                </button>
+              </form>
+              <button type="button" class="btn btn-error" id="delete-confirm">
+                确认删除
+              </button>
+            </div>
+          </div>
+          <form method="dialog" class="modal-backdrop">
+            <button aria-label="关闭">关闭</button>
+          </form>
+        </dialog>
+
+      </AdminShell>
+    </Layout>,
+  );
+});
+
+pages.get("/admin/settings", async (c) => {
+  if (!(await isAdmin(c))) return c.redirect("/login");
+  const settings = await getSettings(c.env);
+  return c.html(
+    <Layout
+      settings={settings}
+      kind="admin"
+      meta={{ title: `站点 · ${settings.site_name}`, description: "管理后台 · 站点" }}
+    >
+      <AdminShell heading="站点" section="settings">
+        <section class="card border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">网站设置</h2>
             <form id="settings-form" class="flex flex-col gap-4">
@@ -424,6 +435,49 @@ pages.get("/admin", async (c) => {
           </div>
         </section>
 
+      </AdminShell>
+    </Layout>,
+  );
+});
+
+pages.get("/admin/data", async (c) => {
+  if (!(await isAdmin(c))) return c.redirect("/login");
+  const settings = await getSettings(c.env);
+  const stats = await getStorageStats(c.env);
+  const fmtBytes = (n: number) =>
+    n >= 1024 * 1024 * 1024
+      ? `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
+      : n >= 1024 * 1024
+        ? `${(n / 1024 / 1024).toFixed(1)} MB`
+        : `${(n / 1024).toFixed(0)} KB`;
+  return c.html(
+    <Layout
+      settings={settings}
+      kind="admin"
+      meta={{ title: `数据 · ${settings.site_name}`, description: "管理后台 · 数据" }}
+    >
+      <AdminShell heading="数据" section="data">
+        <section class="card mb-4 border border-base-300 bg-base-100" aria-label="存储统计">
+          <div class="card-body">
+            <h2 class="card-title text-lg">存储统计</h2>
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+              <div><dt class="opacity-60">动态总数</dt><dd class="text-base font-semibold" id="stat-posts">{stats.postCount}</dd></div>
+              <div><dt class="opacity-60">图片总数</dt><dd class="text-base font-semibold" id="stat-images">{stats.imageCount}</dd></div>
+              <div><dt class="opacity-60">总占用</dt><dd class="text-base font-semibold" id="stat-total">{fmtBytes(stats.totalBytes)}</dd></div>
+              <div><dt class="opacity-60">缩略图 thumb</dt><dd id="stat-thumb">{fmtBytes(stats.thumbBytes)}</dd></div>
+              <div><dt class="opacity-60">高清图 display</dt><dd id="stat-display">{fmtBytes(stats.displayBytes)}</dd></div>
+              <div><dt class="opacity-60">存量单版本</dt><dd id="stat-legacy">{fmtBytes(stats.legacyBytes)}</dd></div>
+              <div><dt class="opacity-60">封面</dt><dd id="stat-cover">{fmtBytes(stats.coverBytes)}</dd></div>
+              <div><dt class="opacity-60">头像</dt><dd id="stat-avatar">{fmtBytes(stats.avatarBytes)}</dd></div>
+              <div><dt class="opacity-60">待清理任务</dt><dd id="stat-cleanup">{stats.cleanupTasks}</dd></div>
+              <div><dt class="opacity-60">暂存上传</dt><dd id="stat-pending">{stats.pendingUploads}</dd></div>
+              <div><dt class="opacity-60">删除中图片</dt><dd id="stat-deleting">{stats.deletingMedia}</dd></div>
+              <div><dt class="opacity-60">清理失败</dt><dd id="stat-failed">{stats.failedMedia}</dd></div>
+            </dl>
+            <p class="text-sm opacity-60">按 D1 图片元数据汇总，与 R2 控制台实际用量可能略有偏差（暂存与待清理对象等）。删除动态后图片先隐藏、再由维护任务异步清理。</p>
+          </div>
+        </section>
+
         <section class="card mt-4 border border-base-300 bg-base-100">
           <div class="card-body">
             <h2 class="card-title text-lg">数据导出</h2>
@@ -441,30 +495,6 @@ pages.get("/admin", async (c) => {
           </div>
         </section>
 
-        <dialog id="delete-dialog" class="modal" aria-labelledby="delete-dialog-title">
-          <div class="modal-box">
-            <h3 id="delete-dialog-title" class="text-lg font-bold">
-              删除这篇动态？
-            </h3>
-            <p class="py-4" id="delete-dialog-text">
-              动态会立即隐藏，关联图片随后异步清理，此操作不可恢复。
-            </p>
-            <p class="text-error" id="delete-dialog-error" role="alert" hidden></p>
-            <div class="modal-action">
-              <form method="dialog">
-                <button class="btn btn-ghost" id="delete-cancel">
-                  取消
-                </button>
-              </form>
-              <button type="button" class="btn btn-error" id="delete-confirm">
-                确认删除
-              </button>
-            </div>
-          </div>
-          <form method="dialog" class="modal-backdrop">
-            <button aria-label="关闭">关闭</button>
-          </form>
-        </dialog>
       </AdminShell>
     </Layout>,
   );
@@ -525,9 +555,10 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
     >
       <AdminShell
         heading={heading}
+        section="write"
         actions={
           <a class="btn btn-ghost" href="/admin">
-            返回列表
+            返回动态列表
           </a>
         }
       >
