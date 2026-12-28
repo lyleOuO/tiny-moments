@@ -103,7 +103,7 @@
     --tm-on-cover: #ffffff;
     --tm-on-cover-muted: rgb(255 255 255 / 0.94);
 
-    --tm-card-shadow: 0 1px 3px rgb(24 24 27 / 0.05), 0 6px 20px rgb(24 24 27 / 0.06);
+    --tm-card-shadow: 0 1px 2px rgb(24 24 27 / 0.03), 0 4px 14px rgb(24 24 27 / 0.035);
 
     /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32). */
     --tm-space-1: 0.25rem;
@@ -118,6 +118,8 @@
     --tm-radius-md: 10px;
     --tm-radius-lg: 14px;
     --tm-radius-full: 999px;
+    /* Unified image corner radius (2026-12-29) */
+    --tm-img-radius: 12px;
 
     /* Type scale + line height. */
     --tm-text-sm: 0.875rem;
@@ -134,14 +136,14 @@
     /* Layout sizes (PRD 4.1 / 4.2). */
     --tm-content-width: 680px;
     --tm-page-gutter: 16px;
-    --tm-cover-height: 240px;
+    --tm-cover-height: 200px;
     --tm-avatar-size: 72px;
     --tm-touch-target: 44px;
   }
 
   @media (min-width: 768px) {
     :root {
-      --tm-cover-height: 320px;
+      --tm-cover-height: 280px;
       --tm-avatar-size: 88px;
     }
   }
@@ -180,7 +182,7 @@
       --tm-pin-soft: #172554;
       --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
       --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
-      --tm-card-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 6px 20px rgb(0 0 0 / 0.3);
+      --tm-card-shadow: 0 1px 2px rgb(0 0 0 / 0.25), 0 4px 14px rgb(0 0 0 / 0.2);
     }
   }
 
@@ -705,7 +707,8 @@
   .tm-pinned-posts {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    /* Card gap tightened 14px -> 10px (2026-12-29) */
+    gap: 10px;
   }
   .tm-feed {
     margin-top: var(--tm-space-3);
@@ -714,7 +717,7 @@
     margin-top: var(--tm-space-3);
   }
   .tm-pinned + .tm-feed {
-    margin-top: 14px;
+    margin-top: 10px;
   }
 
   .tm-post {
@@ -853,19 +856,26 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--tm-touch-target);
-    height: var(--tm-touch-target);
+    /* Smaller, translucent (2026-12-29); ::after keeps 44px hit area */
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--tm-border);
     border-radius: var(--tm-radius-full);
-    background: color-mix(in srgb, var(--tm-surface) 92%, transparent);
+    background: color-mix(in srgb, var(--tm-surface) 72%, transparent);
+    backdrop-filter: blur(6px);
     color: var(--tm-text);
     box-shadow: var(--tm-shadow-md);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
+  .tm-back-to-top::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
   .tm-back-to-top svg {
-    width: 20px;
-    height: 20px;
+    width: 17px;
+    height: 17px;
   }
   .tm-back-to-top[hidden] {
     display: none;
@@ -923,7 +933,7 @@
   .tm-post-body {
     margin-top: var(--tm-space-3);
   }
-  /* Feed collapse: 6 lines at 1.7 line-height (PRD v1.4 4.2). Full HTML
+  /* Feed collapse: 6 lines at 1.75 line-height (PRD v1.4 4.2). Full HTML
      stays in the page; app.ts measures and only keeps this class on
      bodies that truly overflow, <noscript> removes it entirely. */
   .tm-post-body.is-collapsed {
@@ -931,7 +941,7 @@
        sets an inline max-height. No mask fade: a gradient left a
        half-transparent residual line (and its blank-looking zone)
        above 「全文」; clipping ends on a whole line instead. */
-    max-height: calc(1.7em * 6);
+    max-height: calc(1.75em * 6);
     overflow: hidden;
   }
   .tm-post-body.is-collapsed a {
@@ -963,7 +973,7 @@
     position: relative;
     display: block;
     overflow: hidden;
-    border-radius: var(--tm-radius-md);
+    border-radius: var(--tm-img-radius);
     background: var(--tm-surface-muted);
     cursor: zoom-in;
     -webkit-tap-highlight-color: transparent;
@@ -990,7 +1000,7 @@
      image visible, never cropped; LQIP/muted surface fills the sides). */
   .tm-grid-single .media-item {
     width: 100%;
-    border-radius: var(--tm-radius-lg);
+    border-radius: var(--tm-img-radius);
   }
   .tm-grid-single .media-item img {
     display: block;
@@ -1051,8 +1061,10 @@
      the writing-desk preview and older markup render identically. */
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) {
     overflow-wrap: anywhere;
-    font-size: var(--tm-text-base);
-    line-height: var(--tm-leading);
+    /* Body one size up (16 -> 17px), line-height synced; 6-line
+       collapse uses em/measured line-height so口径 unchanged */
+    font-size: 1.0625rem;
+    line-height: 1.75;
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) > :first-child {
     margin-top: 0;
@@ -1101,13 +1113,15 @@
     color: var(--tm-text-muted);
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) a {
-    color: var(--tm-primary);
+    /* Body links blue, same token as pinned/全文 (2026-12-29) */
+    color: var(--tm-pin);
     text-decoration: underline;
     text-underline-offset: 2px;
     overflow-wrap: anywhere;
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) a:hover {
-    color: var(--tm-accent);
+    color: var(--tm-pin);
+    opacity: 0.8;
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) code {
     background: var(--tm-surface-muted);
@@ -1153,14 +1167,14 @@
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) img {
     max-width: 100%;
     height: auto;
-    border-radius: var(--tm-radius-md);
+    border-radius: var(--tm-img-radius);
   }
   :is(.tm-markdown, .markdown, .tm-editor .editor-preview) del {
     opacity: 0.75;
   }
 
   /* ---- Photo album /photos (2026-12-29, Weibo 我的相册) ----------
-     Month groups newest-first: left label column (big month, small
+     Month groups newest-first: left label column (modest month, small
      year unless current year) + 3-column square-crop grid, small
      gaps, no text inside the grid. Corner controls only: lock badge
      (private, admin only) and a small 原动态 jump link. */
@@ -1187,13 +1201,13 @@
   }
   .tm-photo-group {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr);
     gap: var(--tm-space-3);
     align-items: start;
   }
   @media (min-width: 640px) {
     .tm-photo-group {
-      grid-template-columns: 64px minmax(0, 1fr);
+      grid-template-columns: 52px minmax(0, 1fr);
     }
   }
   .tm-photo-month {
@@ -1203,13 +1217,19 @@
     padding-top: 2px;
   }
   .tm-photo-month-num {
-    font-size: 1.375rem;
-    font-weight: 700;
+    /* Smaller month label so it doesn't compete with photos (2026-12-29) */
+    font-size: 1.125rem;
+    font-weight: 600;
     white-space: nowrap;
   }
   .tm-photo-month-year {
     color: var(--tm-text-muted);
-    font-size: var(--tm-text-sm);
+    font-size: 0.75rem;
+  }
+  @media (min-width: 640px) {
+    .tm-photo-month-num {
+      font-size: 1.25rem;
+    }
   }
   .tm-photo-grid {
     display: grid;
@@ -1222,7 +1242,7 @@
   }
   .tm-photo-item {
     aspect-ratio: 1 / 1;
-    border-radius: 4px;
+    border-radius: var(--tm-img-radius);
   }
   .tm-photo-item img {
     position: absolute;
@@ -1896,6 +1916,14 @@
     gap: var(--tm-space-2);
   }
   .tm-detail-actions { display: inline-flex; align-items: center; gap: var(--tm-space-1); }
+  /* Detail back: small arrow only, top-left (2026-12-29) */
+  .tm-back-arrow {
+    justify-content: center;
+    width: var(--tm-touch-target);
+    padding-inline: 0;
+    color: var(--tm-text);
+  }
+  .tm-back-arrow svg { width: 20px; height: 20px; }
   .tm-detail-admin-link,
   .tm-detail-delete {
     display: inline-flex;
@@ -2028,15 +2056,22 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: var(--tm-space-3);
+    column-gap: 10px;
   }
   .tm-post-meta {
     display: inline-flex;
     flex-wrap: wrap;
-    gap: var(--tm-space-2);
+    /* Mood/city icon-to-text spacing tightened (2026-12-29) */
+    gap: 10px;
     color: var(--tm-text-muted);
     font-size: var(--tm-text-sm);
     line-height: 1.5;
+  }
+  .tm-post-mood,
+  .tm-post-city {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
   }
   .tm-admin-search {
     display: flex;
@@ -2077,7 +2112,7 @@
   }
   /* Chapter 21 batch 3 (2026-12-29): batch bar, history. */
   .tm-history-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: var(--tm-space-3); }
-  .tm-history-photo { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--tm-secondary); }
+  .tm-history-photo { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: var(--tm-img-radius); background: var(--tm-secondary); }
   .tm-history-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .tm-batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tm-space-2); margin-top: var(--tm-space-2); }
   .tm-batch-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tm-space-1); }

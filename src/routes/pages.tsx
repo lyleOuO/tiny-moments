@@ -134,8 +134,8 @@ pages.get("/", async (c) => {
       {posts.length === 0 ? (
         pinnedPosts.length === 0 ? (
           <section class="tm-empty">
-            <p class="tm-empty-title">还没有动态。</p>
-            <p>第一篇小瞬间，马上就来。</p>
+            <p class="tm-empty-title">还没有动态</p>
+            <p>等第一篇小瞬间，慢慢来。</p>
           </section>
         ) : null
       ) : (
@@ -216,8 +216,8 @@ pages.get("/post/:id", async (c) => {
       meta={{ title, description, noindex: post.visibility === "private" }}
     >
       <nav class="tm-detail-nav" aria-label="返回">
-        <a href="/" class="tm-back-link">
-          ← 返回首页
+        <a href="/" class="tm-back-link tm-back-arrow" aria-label="返回首页">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5.5-6 6.5 6 6.5" /></svg>
         </a>
         <span class="tm-detail-actions">
           {admin ? (
@@ -321,7 +321,8 @@ pages.get("/photos", async (c) => {
       </div>
       {photos.length === 0 ? (
         <section class="tm-empty">
-          <p class="tm-empty-title">还没有照片。</p>
+          <p class="tm-empty-title">还没有照片</p>
+          <p>有了新照片，会收在这里。</p>
           <p>
             <a class="tm-back-link" href="/">
               ← 返回首页

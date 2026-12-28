@@ -2,8 +2,8 @@
 // Content-hashed static asset paths served by Workers Assets (PRD v1.1 7.7).
 // Committed so typecheck works on a fresh clone; `npm run build` refreshes it.
 export const ASSETS = {
-  appCss: "/dist/app-7f278e00d8.css",
-  appJs: "/dist/app-CHTYMEC3.js",
+  appCss: "/dist/app-d090e0cb28.css",
+  appJs: "/dist/app-W3BGKPB6.js",
   lightboxJs: "/dist/lightbox-DMU6EK2J.js",
   lightboxCss: "/dist/lightbox-HNR6ZPV2.css",
   editorJs: "/dist/editor-BLIB6XMA.js",

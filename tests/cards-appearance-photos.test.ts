@@ -88,20 +88,24 @@ describe("card feed (2026-12-29 卡片式)", () => {
     expect(pages).not.toContain("groupPostsByDay");
     expect(app).not.toContain("dayLabel");
     // Solid card on plain page background (background image removed);
-    // body links primary+underline.
+    // body links blue (--tm-pin)+underline.
     expect(css).not.toContain("tm-has-bg");
     expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
     expect(css).toContain("border-radius: 18px");
-    expect(css).toMatch(/\.tm-markdown[^{]*a \{[^}]*color: var\(--tm-primary\)/s);
+    expect(css).toMatch(/\.tm-markdown[^{]*a \{[^}]*color: var\(--tm-pin\)/s);
     expect(css).toContain("text-decoration: underline");
   });
 
-  it("card time: 今天/昨天 keep clock, older shows full date (site tz)", () => {
+  it("card time: 今天/昨天, same-year short, cross-year with year (site tz)", () => {
     const now = Date.UTC(2026, 11, 29, 4, 0); // 2026-12-29 12:00 Shanghai
     expect(formatCardTime(Date.UTC(2026, 11, 28, 16, 15), now)).toBe("今天 00:15");
     expect(formatCardTime(Date.UTC(2026, 11, 27, 16, 15), now)).toBe("昨天 00:15");
     expect(formatCardTime(Date.UTC(2026, 11, 20, 16, 15), now)).toBe(
-      "2026-12-21 00:15",
+      "12月21日 00:15",
+    );
+    // Cross-year carries the year.
+    expect(formatCardTime(Date.UTC(2025, 11, 28, 15, 37), now)).toBe(
+      "2025年12月28日 23:37",
     );
     // Bad timezone falls back instead of throwing.
     expect(formatCardTime(Date.UTC(2026, 11, 28, 16, 15), now, "Nope/Zone")).toBe(
@@ -184,6 +188,26 @@ describe("fixed minimal white, no appearance settings (2026-12-29)", () => {
     expect(css).toMatch(/\.tm-pinned-badge \{[^}]*color: var\(--tm-pin\)/s);
     // 全文/收起 blue, same token as pinned (2026-12-29)
     expect(css).toMatch(/\.tm-post-more \{[^}]*color: var\(--tm-pin\)/s);
+    // body links blue, same token, underline kept (2026-12-29)
+    expect(css).toMatch(/\.tm-markdown[^}]*a \{[^}]*color: var\(--tm-pin\);[^}]*text-decoration: underline/s);
+    // photo-wall month label shrunk so it doesn't compete with photos
+    expect(css).toMatch(/\.tm-photo-month-num \{[^}]*font-size: 1\.125rem/s);
+    expect(css).toMatch(/\.tm-photo-month-year \{[^}]*font-size: 0\.75rem/s);
+    // five polish items (2026-12-29): tighter card gap, bigger body,
+    // shorter cover, smaller translucent back-to-top
+    expect(css).toMatch(/\.tm-feed,\s*\.tm-pinned-posts \{[^}]*gap: 10px/s);
+    expect(css).toMatch(/\.tm-markdown[^}]*\{[^}]*font-size: 1\.0625rem;[^}]*line-height: 1\.75/s);
+    expect(css).toContain("--tm-cover-height: 200px");
+    expect(css).toContain("--tm-cover-height: 280px");
+    expect(css).toMatch(/\.tm-back-to-top \{[^}]*width: 36px;[^}]*72%/s);
+    // five more polish items (2026-12-29): unified image radius,
+    // lighter card shadow, tighter mood/city spacing, detail arrow
+    expect(css).toContain("--tm-img-radius: 12px");
+    expect(css).toMatch(/\.media-item \{[^}]*border-radius: var\(--tm-img-radius\)/s);
+    expect(css).toMatch(/\.tm-photo-item \{[^}]*border-radius: var\(--tm-img-radius\)/s);
+    expect(css).toContain("rgb(24 24 27 / 0.035)");
+    expect(css).toMatch(/\.tm-post-mood,[^}]*gap: 3px/s);
+    expect(css).toContain(".tm-back-arrow");
     expect(css).not.toMatch(/\.tm-cover-desc \{[^}]*text-shadow/s);
   });
 });
@@ -433,9 +457,9 @@ describe("WeChat-style cover + whole-card detail click (2026-12-29)", () => {
     expect(css).toMatch(/\.tm-avatar \{[^}]*border-radius: 12px/s);
     expect(css).not.toMatch(/\.tm-cover \{[^}]*border-radius/s);
     expect(css).toContain("margin-top: calc(var(--tm-avatar-size) / 2 + var(--tm-space-2))");
-    expect(css).toContain("--tm-cover-height: 240px");
+    expect(css).toContain("--tm-cover-height: 200px");
     expect(css).toContain("--tm-avatar-size: 72px");
-    expect(css).toContain("--tm-cover-height: 320px");
+    expect(css).toContain("--tm-cover-height: 280px");
     expect(css).toContain("--tm-avatar-size: 88px");
   });
 });

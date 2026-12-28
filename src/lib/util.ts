@@ -265,11 +265,10 @@ export function formatTimeOfDay(ts: number, timeZone = "Asia/Shanghai"): string 
 // ------------------------------------------------- card time + photo wall
 
 /**
- * Card footer time (2026-12-29 卡片式): full date-time in the site
- * timezone at the card's bottom-left — 今天/昨天 keep the clock time so
- * the moment stays unambiguous (今天 00:15), older posts show the whole
- * date (2026-12-29 00:15). A misconfigured timezone falls back to
- * Asia/Shanghai instead of breaking the feed.
+ * Card footer time: short format in the site timezone — 今天/昨天
+ * keep the clock time, same-year older posts show 12月16日 07:21,
+ * cross-year posts carry the year (2025年12月28日 23:37). A
+ * misconfigured timezone falls back to Asia/Shanghai.
  */
 export function formatCardTime(
   ts: number,
@@ -281,7 +280,11 @@ export function formatCardTime(
     const time = formatTimeOfDay(ts, tz);
     if (key === dayKey(now, tz)) return `今天 ${time}`;
     if (key === dayKey(now - 24 * 60 * 60 * 1000, tz)) return `昨天 ${time}`;
-    return `${key} ${time}`;
+    const [y, m, d] = key.split("-").map(Number);
+    const thisYear = Number(dayKey(now, tz).slice(0, 4));
+    return y === thisYear
+      ? `${m}月${d}日 ${time}`
+      : `${y}年${m}月${d}日 ${time}`;
   };
   try {
     return render(timeZone);

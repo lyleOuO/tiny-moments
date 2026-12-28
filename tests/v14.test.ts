@@ -139,17 +139,16 @@ describe("post card (PRD v1.4 4.2 / 4.7)", () => {
     expect(html).toContain("全文");
   });
 
-  it("detail page never collapses and shows the full date/time", async () => {
+  it("detail page never collapses and shows the short date/time", async () => {
     const html = await PostCard({
       post: postRow({ content: "长".repeat(600) }),
       detail: true,
     }).toString();
     expect(html).not.toContain("data-collapsible");
     expect(html).not.toContain("全文");
-    // Card time: full date-time bottom-left (relative 今天/昨天 keeps
-    // the clock; the fixture date is in the past relative to run time
-    // or yesterday — either way the time of day is present).
-    expect(html).toMatch(/(2026-12-28|昨天) 12:30/);
+    // Card time: short format bottom-left (今天/昨天, same-year
+    // 12月28日, cross-year with year — fixture is in the past).
+    expect(html).toMatch(/(昨天|12月28日|2026年12月28日) 12:30/);
   });
 });
 

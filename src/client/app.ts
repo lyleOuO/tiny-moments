@@ -52,8 +52,8 @@ function zonedDayKey(timestamp: number, timeZone: string): string {
 
 /**
  * Card footer time, mirroring the server's formatCardTime: 今天/昨天
- * plus clock time, older posts the full date — always unambiguous,
- * always in the site timezone (from the #tm-assets JSON).
+ * plus clock, same-year 12月16日 07:21, cross-year with year — always
+ * in the site timezone (from the #tm-assets JSON).
  */
 export function cardTimeLabel(
   timestamp: number,
@@ -70,7 +70,11 @@ export function cardTimeLabel(
     const key = zonedDayKey(timestamp, tz);
     if (key === zonedDayKey(now, tz)) return `今天 ${time}`;
     if (key === zonedDayKey(now - 86_400_000, tz)) return `昨天 ${time}`;
-    return `${key} ${time}`;
+    const [y, m, d] = key.split("-").map(Number);
+    const thisYear = Number(zonedDayKey(now, tz).slice(0, 4));
+    return y === thisYear
+      ? `${m}月${d}日 ${time}`
+      : `${y}年${m}月${d}日 ${time}`;
   };
   try {
     return render(timeZone);
