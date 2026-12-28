@@ -182,6 +182,8 @@ describe("fixed minimal white, no appearance settings (2026-12-29)", () => {
     expect(css).toContain("--tm-pin: #2563eb");
     expect(css).toContain("--tm-pin: #60a5fa");
     expect(css).toMatch(/\.tm-pinned-badge \{[^}]*color: var\(--tm-pin\)/s);
+    // 全文/收起 blue, same token as pinned (2026-12-29)
+    expect(css).toMatch(/\.tm-post-more \{[^}]*color: var\(--tm-pin\)/s);
     expect(css).not.toMatch(/\.tm-cover-desc \{[^}]*text-shadow/s);
   });
 });

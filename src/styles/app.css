@@ -906,7 +906,8 @@
     padding-inline: var(--tm-space-2);
     border: 0;
     background: none;
-    color: var(--tm-primary);
+    /* 全文/收起 blue, same token as pinned marker (2026-12-29) */
+    color: var(--tm-pin);
     font: inherit;
     font-size: var(--tm-text-sm);
     font-weight: 600;
