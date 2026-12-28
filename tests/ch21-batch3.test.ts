@@ -234,12 +234,12 @@ describe("21.16 edit history", () => {
     await reconcileDetachedMedia(env, "p1");
   });
 
-  it("history routes are admin-only and API v1 has no history", () => {
+  it("history routes: web admin session + API v1 token scopes (v1.1.0)", () => {
     const api = readFileSync("src/routes/api.ts", "utf8");
     expect(api).toContain('"/posts/:id/history/:revisionId/restore", requireAdminApi');
     const v1 = api.slice(api.indexOf("apiV1"));
-    expect(v1).not.toContain("history");
-    expect(v1).not.toContain("batch");
+    expect(v1).toContain('apiV1.get("/posts/:id/history"');
+    expect(v1).toContain('apiV1.post("/batch/posts"');
     const pages = readFileSync("src/routes/pages.tsx", "utf8");
     expect(pages).toContain('pages.get("/admin/posts/:id/history"');
   });
@@ -262,7 +262,7 @@ describe("21.17 batch management", () => {
     ).toBe(true);
   });
 
-  it("batch endpoint is admin-session only with undo window", () => {
+  it("web batch endpoint keeps undo window; API v1 batch is final-delete", () => {
     const api = readFileSync("src/routes/api.ts", "utf8");
     expect(api).toContain('api.post("/batch/posts", requireAdminApi');
     expect(api).toContain('api.post("/batch/restore", requireAdminApi');

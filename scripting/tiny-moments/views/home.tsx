@@ -23,6 +23,8 @@ import { ApiError, errorMessage, moodLabel, type ApiClient, type Post, type Site
 import type { AppConfig } from "../store"
 import { ConfigView } from "./config"
 import { EditorView } from "./editor"
+import { ManageView } from "./manage"
+import { SiteAdminView } from "./site-admin"
 import { Thumb } from "./thumb"
 
 const PAGE_LIMIT = 20
@@ -225,19 +227,21 @@ export function HomeView({
       }}
     >
       <HStack spacing={10}>
-        <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={56} />
+        {post.images.length > 0 ? (
+          <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={56} />
+        ) : null}
         <VStack alignment="leading" spacing={3}>
-          <Text>{firstLine(post)}</Text>
-          <HStack spacing={6}>
-            <Text>{formatDate(post.createdAt)}</Text>
-            {post.images.length > 0 ? <Text>{`${post.images.length} 张图`}</Text> : null}
-            {post.pinned ? <Label title="置顶" systemImage="pin.fill" /> : null}
-            {moodLabel(post.mood) ? <Text>{moodLabel(post.mood)}</Text> : null}
-            {post.city ? <Text>{`📍 ${post.city}`}</Text> : null}
-            {post.visibility === "private" ? (
-              <Label title="仅自己可见" systemImage="lock.fill" />
-            ) : null}
-          </HStack>
+          <Text lineLimit={1} truncationMode="tail">{firstLine(post)}</Text>
+          <Text font="footnote" lineLimit={1} truncationMode="tail">
+            {[
+              formatDate(post.createdAt),
+              post.images.length > 0 ? `${post.images.length}图` : null,
+              post.pinned ? "📌置顶" : null,
+              moodLabel(post.mood),
+              post.city,
+              post.visibility === "private" ? "🔒私密" : null,
+            ].filter(Boolean).join(" · ")}
+          </Text>
         </VStack>
         <Spacer />
       </HStack>
@@ -271,6 +275,19 @@ export function HomeView({
           <Text>{siteSummary}</Text>
         </Section>
       ) : null}
+
+      <Section header={<Text>管理</Text>}>
+        <NavigationLink
+          destination={
+            <ManageView client={client} onChanged={() => void loadFirstPage()} onUnauthorized={onUnauthorized} />
+          }
+        >
+          <Label title="管理动态（搜索 / 批量 / 历史）" systemImage="list.bullet.rectangle" />
+        </NavigationLink>
+        <NavigationLink destination={<SiteAdminView client={client} onChanged={() => void loadFirstPage()} />}>
+          <Label title="站点与数据" systemImage="chart.bar" />
+        </NavigationLink>
+      </Section>
 
       {error ? (
         <Section header={<Text>出错了</Text>}>

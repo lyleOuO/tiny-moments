@@ -140,10 +140,17 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/v1/posts/:id` | PUT | Token `write` | 修改动态 |
 | `/api/v1/posts/:id` | DELETE | Token `delete` | 删除动态（软隐藏异步清理） |
 | `/api/v1/media` | POST | Token `write` | 逐张上传 JPEG 双版本（multipart，幂等键必填，拒绝 EXIF） |
+| `/api/v1/posts/search?q=` | GET | Token `read` | 管理搜索（含私密，游标分页） |
+| `/api/v1/posts/:id/pin`、`/visibility` | POST | Token `write` | 置顶/可见性快捷切换 |
+| `/api/v1/batch/posts` | POST | Token `write`/`delete` | 批量置顶/取消/私密/公开/删除（≤100 条） |
+| `/api/v1/posts/:id/history` | GET/POST restore | Token `read`/`write` | 编辑历史查看/恢复 |
+| `/api/v1/site` | PUT | Token `write` | 改站点名称/介绍 |
+| `/api/v1/site/cover`、`/avatar` | POST/DELETE | Token `write` | 换（JPEG）/移除封面头像 |
+| `/api/v1/admin/stats` | GET | Token `read` | 数据概览（含私密计数） |
 
 ## Scripting 手机客户端
 
-`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、置顶区与置顶标记、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、置顶开关、补发日期、心情/天气可选、城市手填、本地草稿，客户端 v1.0.4）、删除确认。Token 只存手机 Keychain。
+`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、置顶区与置顶标记、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、置顶开关、补发日期、心情/天气可选、城市手填、本地草稿）、删除确认；v1.1.0 起另有管理动态（搜索/批量/快捷切换/编辑历史）与站点与数据（名称/介绍、封面/头像、统计）页，列表行固定缩略图与单行副行排版。导出与 Token 管理仍在网页后台。Token 只存手机 Keychain。
 
 使用步骤：
 

@@ -43,6 +43,8 @@ import {
   getStorageStats,
   listPinnedPosts,
   listPosts,
+  listRevisions,
+  searchPosts,
   getRevision,
   listOptimizeCandidates,
   markMediaDeleting,
@@ -635,8 +637,8 @@ async function handleUpdatePost(
 
 api.put("/posts/:id", requireAdminApi, (c) => handleUpdatePost(c));
 
-/** Admin list pin/unpin toggle (2026-12-29); content/updated_at untouched. */
-api.post("/posts/:id/pin", requireAdminApi, async (c) => {
+/** Pin/unpin toggle; content/updated_at untouched. Web + API v1 (write). */
+async function handlePinPost(c: AppContext, wrapPost = false): Promise<Response> {
   const postId = c.req.param("id") ?? "";
   const body = await readJson(c);
   if (!body || typeof body.pinned !== "boolean") {
@@ -649,8 +651,31 @@ api.post("/posts/:id/pin", requireAdminApi, async (c) => {
     .bind(pinnedAt, postId)
     .run();
   const post = await getPost(c.env, postId, true);
-  return ok(c, serializePost(post!));
-});
+  const serialized = serializePost(post!);
+  return ok(c, wrapPost ? { post: serialized } : serialized);
+}
+
+api.post("/posts/:id/pin", requireAdminApi, (c) => handlePinPost(c));
+
+/** Quick visibility toggle (Scripting management); media cache version bumped on change. */
+async function handleVisibilityPost(c: AppContext): Promise<Response> {
+  const postId = c.req.param("id") ?? "";
+  const body = await readJson(c);
+  if (!body || (body.visibility !== "public" && body.visibility !== "private")) {
+    return fail(c, 422, "invalid_input", "可见性只能是 public 或 private。");
+  }
+  const existing = await getPost(c.env, postId, true);
+  if (!existing) return fail(c, 404, "not_found", "动态不存在。");
+  if (existing.visibility !== body.visibility) {
+    const now = Date.now();
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE posts SET visibility = ? WHERE id = ?").bind(body.visibility, postId),
+      c.env.DB.prepare("UPDATE media SET updated_at = ? WHERE post_id = ?").bind(now, postId),
+    ]);
+  }
+  const post = await getPost(c.env, postId, true);
+  return ok(c, { post: serializePost(post!) });
+}
 
 async function finalizePostDelete(c: AppContext, postId: string): Promise<void> {
   const now = Date.now();
@@ -778,12 +803,12 @@ api.post("/posts/:id/delete-finalize", requireAdminApi, async (c) => {
 });
 
 /**
- * Restore a previous version (21.16). Admin session only — history is
- * never exposed through /api/v1. The current version is snapshotted
+ * Restore a previous version (21.16). Web admin session or API v1
+ * write-scoped token. The current version is snapshotted
  * first (restore is itself undoable), media from the snapshot is
  * re-attached, media only in the current version is detached.
  */
-api.post("/posts/:id/history/:revisionId/restore", requireAdminApi, async (c) => {
+async function handleRestoreRevision(c: AppContext): Promise<Response> {
   const postId = c.req.param("id") ?? "";
   const revisionId = c.req.param("revisionId") ?? "";
   const existing = await getPost(c.env, postId, true);
@@ -850,15 +875,23 @@ api.post("/posts/:id/history/:revisionId/restore", requireAdminApi, async (c) =>
   );
   const post = await getPost(c.env, postId, true);
   return ok(c, { restored: true, post: serializePost(post!) });
-});
+}
+
+api.post("/posts/:id/history/:revisionId/restore", requireAdminApi, (c) =>
+  handleRestoreRevision(c),
+);
 
 /**
- * Batch management (21.17): admin session only, no /api/v1 batch API.
+ * Batch management (21.17): web admin session, or API v1 token
+ * (write for pin/visibility, delete for delete).
  * Per-item results; partial failures are reported, never swallowed.
  * Batch delete uses the same soft-hide + undo window as single delete.
  */
-api.post("/batch/posts", requireAdminApi, async (c) => {
-  const parsed = parseBatchRequest(await readJson(c));
+async function handleBatchPosts(
+  c: AppContext,
+  parsed: ReturnType<typeof parseBatchRequest>,
+  opts: { finalDelete?: boolean } = {},
+): Promise<Response> {
   if ("error" in parsed) return fail(c, 422, "invalid_input", parsed.error);
   const { action, ids } = parsed;
   const now = Date.now();
@@ -891,6 +924,14 @@ api.post("/batch/posts", requireAdminApi, async (c) => {
           .run();
       } else if (action === "unpin") {
         await c.env.DB.prepare("UPDATE posts SET pinned_at = NULL WHERE id = ?").bind(id).run();
+      } else if (opts.finalDelete) {
+        // API v1 delete semantics (same as single DELETE): final, no undo window.
+        await c.env.DB.prepare(
+          "UPDATE posts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+        )
+          .bind(now, now, id)
+          .run();
+        await finalizePostDelete(c, id);
       } else {
         undoUntil = deleteUndoUntil(now);
         await c.env.DB.prepare(
@@ -913,11 +954,15 @@ api.post("/batch/posts", requireAdminApi, async (c) => {
     results,
     succeeded,
     failed: results.length - succeeded,
-    ...(action === "delete" && succeeded > 0
+    ...(action === "delete" && succeeded > 0 && !opts.finalDelete
       ? { undo_until: undoUntil, undo_window_ms: DELETE_UNDO_WINDOW_MS }
       : {}),
   });
-});
+}
+
+api.post("/batch/posts", requireAdminApi, async (c) =>
+  handleBatchPosts(c, parseBatchRequest(await readJson(c))),
+);
 
 /** Undo a batch delete inside its window: restores every listed post. */
 api.post("/batch/restore", requireAdminApi, async (c) => {
@@ -1370,10 +1415,19 @@ api.delete("/media/:id", requireAdminApi, async (c) => {
   return ok(c, { deleted: true, id });
 });
 
-/** Basic storage statistics, admin only (PRD 10.8). */
-api.get("/admin/storage-stats", requireAdminApi, async (c) => {
-  const stats = await getStorageStats(c.env);
+/** Storage statistics (PRD 10.8); web admin or API v1 read token. */
+async function handleStorageStats(c: AppContext): Promise<Response> {
+  const [stats, counts] = await Promise.all([
+    getStorageStats(c.env),
+    c.env.DB.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL AND visibility = 'public') AS public_posts,
+         (SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL AND visibility = 'private') AS private_posts`,
+    ).first<{ public_posts: number; private_posts: number }>(),
+  ]);
   return ok(c, {
+    public_post_count: counts?.public_posts ?? 0,
+    private_post_count: counts?.private_posts ?? 0,
     post_count: stats.postCount,
     image_count: stats.imageCount,
     thumb_bytes: stats.thumbBytes,
@@ -1388,7 +1442,9 @@ api.get("/admin/storage-stats", requireAdminApi, async (c) => {
     failed_media: stats.failedMedia,
     cleanup_tasks: stats.cleanupTasks,
   });
-});
+}
+
+api.get("/admin/storage-stats", requireAdminApi, (c) => handleStorageStats(c));
 
 /** Markdown preview for the writing desk, exact public renderer. */
 api.post("/preview", requireAdminApi, async (c) => {
@@ -1417,7 +1473,10 @@ function publicSettings(settings: Awaited<ReturnType<typeof getSettings>>) {
 
 api.get("/settings", async (c) => ok(c, publicSettings(await getSettings(c.env))));
 
-api.put("/settings", requireAdminApi, async (c) => {
+async function handleUpdateSettings(
+  c: AppContext,
+  opts: { allowTimezone?: boolean } = {},
+): Promise<Response> {
   const body = await readJson(c);
   const name = typeof body?.site_name === "string" ? body.site_name.trim() : "";
   const description =
@@ -1426,7 +1485,7 @@ api.put("/settings", requireAdminApi, async (c) => {
   if (description.length > 200) return fail(c, 400, "invalid_input", "网站简介不能超过 200 字。");
   await setSetting(c.env, "site_name", name);
   await setSetting(c.env, "site_description", description);
-  if (typeof body?.site_timezone === "string" && body.site_timezone.trim()) {
+  if (opts.allowTimezone && typeof body?.site_timezone === "string" && body.site_timezone.trim()) {
     try {
       new Intl.DateTimeFormat("en", { timeZone: body.site_timezone.trim() });
       await setSetting(c.env, "site_timezone", body.site_timezone.trim());
@@ -1435,10 +1494,13 @@ api.put("/settings", requireAdminApi, async (c) => {
     }
   }
   return ok(c, publicSettings(await getSettings(c.env)));
-});
+}
 
-/** Cover/avatar upload: single WebP via the same validation pipeline. */
-async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise<Response> {
+api.put("/settings", requireAdminApi, (c) => handleUpdateSettings(c, { allowTimezone: true }));
+
+/** Cover/avatar upload: single image via the same validation pipeline.
+ * Web uploads WebP; API v1 (Scripting) uploads JPEG (no WebP encoder). */
+async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar", format: "webp" | "jpeg" = "webp"): Promise<Response> {
   let form: FormData;
   try {
     form = await c.req.formData();
@@ -1457,6 +1519,7 @@ async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise
     { bytes, declaredMime: file.type, fileName: file.name },
     kind,
     { width: num("width"), height: num("height") },
+    format,
   );
   if (!validation.ok) return fail(c, validation.status, validation.code, validation.message);
 
@@ -1464,15 +1527,18 @@ async function handleSiteAsset(c: AppContext, kind: "cover" | "avatar"): Promise
   const previous =
     kind === "cover" ? settings.cover : settings.avatar;
   const assetId = newId();
-  const key = siteAssetKey(kind, assetId);
+  const key = siteAssetKey(kind, assetId, format === "jpeg" ? "jpg" : "webp");
   try {
-    await c.env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
+    await c.env.MEDIA.put(key, bytes, {
+      httpMetadata: { contentType: format === "jpeg" ? "image/jpeg" : "image/webp" },
+    });
     const asset: SiteAsset = {
       key,
       asset_id: assetId,
       width: validation.width,
       height: validation.height,
       size: validation.size,
+      format,
     };
     // Write the new reference first, then clean the old object (10.7).
     await setSetting(c.env, `${kind}_media`, JSON.stringify(asset));
@@ -1771,4 +1837,119 @@ apiV1.post("/media", async (c) => {
     requireIdempotencyKey: true,
     wrapMedia: true,
   });
+});
+
+/** Admin search incl. private posts (read scope); keyword ≤100 chars. */
+apiV1.get("/posts/search", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  const keyword = (c.req.query("q") ?? "").trim();
+  if (!keyword) return fail(c, 422, "invalid_input", "请输入搜索关键词。");
+  if (keyword.length > 100) return fail(c, 422, "invalid_input", "搜索关键词不能超过 100 字。");
+  const cursor = c.req.query("cursor") ?? null;
+  if (cursor && !decodeCursor(cursor)) return fail(c, 400, "invalid_cursor", "分页游标无效。");
+  const requested = Number(c.req.query("limit") ?? "20");
+  const limit = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.floor(requested))) : 20;
+  const { posts, nextCursor } = await searchPosts(c.env, keyword, cursor, limit);
+  return ok(c, { posts: posts.map(serializePost), next_cursor: nextCursor });
+});
+
+/** Quick pin/unpin (write scope); idempotent, pinned_at preserved on re-pin. */
+apiV1.post("/posts/:id/pin", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handlePinPost(c, true);
+});
+
+/** Quick private/public toggle (write scope); idempotent. */
+apiV1.post("/posts/:id/visibility", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleVisibilityPost(c);
+});
+
+/**
+ * Batch management: pin/unpin/private/public need write, delete needs
+ * delete scope and is final (API delete semantics, client confirms).
+ * Per-item results; ≤100 ids (parseBatchRequest).
+ */
+apiV1.post("/batch/posts", async (c) => {
+  const parsed = parseBatchRequest(await readJson(c));
+  if ("error" in parsed) {
+    // Still require a valid token before revealing validation detail shape.
+    const auth = await authenticateToken(c, "write");
+    if (!auth.ok) return auth.response;
+    return fail(c, 422, "invalid_input", parsed.error);
+  }
+  const auth = await authenticateToken(c, parsed.action === "delete" ? "delete" : "write");
+  if (!auth.ok) return auth.response;
+  return handleBatchPosts(c, parsed, { finalDelete: true });
+});
+
+/** Edit history list (read scope): snapshots incl. private content. */
+apiV1.get("/posts/:id/history", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  const postId = c.req.param("id") ?? "";
+  const post = await getPost(c.env, postId, true);
+  if (!post) return fail(c, 404, "not_found", "动态不存在。");
+  const revisions = await listRevisions(c.env, postId);
+  return ok(c, {
+    revisions: revisions.map((r) => ({
+      id: r.id,
+      created_at: r.created_at,
+      content: r.snapshot.content,
+      post_created_at: r.snapshot.created_at,
+      visibility: r.snapshot.visibility,
+      pinned: r.snapshot.pinned_at !== null,
+      mood: r.snapshot.mood,
+      city: r.snapshot.city,
+      media_ids: r.snapshot.media_ids,
+      image_count: r.snapshot.media_ids.length,
+    })),
+  });
+});
+
+/** Restore a history version (write scope); current version snapshotted first. */
+apiV1.post("/posts/:id/history/:revisionId/restore", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleRestoreRevision(c);
+});
+
+/** Update site name/description (write scope); timezone stays web-only. */
+apiV1.put("/site", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleUpdateSettings(c);
+});
+
+/** Replace cover/avatar with a JPEG (write scope, EXIF rejected server-side). */
+apiV1.post("/site/cover", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleSiteAsset(c, "cover", "jpeg");
+});
+apiV1.delete("/site/cover", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleSiteAssetDelete(c, "cover");
+});
+apiV1.post("/site/avatar", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleSiteAsset(c, "avatar", "jpeg");
+});
+apiV1.delete("/site/avatar", async (c) => {
+  const auth = await authenticateToken(c, "write");
+  if (!auth.ok) return auth.response;
+  return handleSiteAssetDelete(c, "avatar");
+});
+
+/** Storage/data overview incl. private counts (read scope). Export stays
+ * web-admin only: a download URL would put the token in the URL. */
+apiV1.get("/admin/stats", async (c) => {
+  const auth = await authenticateToken(c, "read");
+  if (!auth.ok) return auth.response;
+  return handleStorageStats(c);
 });

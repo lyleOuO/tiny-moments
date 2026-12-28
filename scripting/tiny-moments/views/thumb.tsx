@@ -1,8 +1,9 @@
 // 缩略图组件：统一经 fetch 带 Bearer 头下载后显示（私密图片必需，PRD §11.5 / §11.9.3）。
-// Scripting 的 Image 组件 imageUrl 不支持自定义请求头，不能用它加载私密图；
-// 故这里下载为 UIImage 后用 image 属性渲染，失败显示占位不崩溃。
+// 固定 size×size 点、scaleToFill + clipShape 圆角裁切（官方 Image/clipShape 文档）；
+// 不用 aspectRatio（真机实测与 scaleToFill 叠加会溢出盖住文字）。
+// 无 URL 返回 null 不占位；加载中/失败只显示固定尺寸小图标，无「…」文字。
 
-import { HStack, Image, Text, useEffect, useState } from "scripting"
+import { HStack, Image, useEffect, useState } from "scripting"
 import type { ApiClient } from "../api"
 import { loadThumb } from "../images"
 
@@ -33,21 +34,21 @@ export function Thumb({
     }
   }, [client, url])
 
+  if (!url) return null
   if (image) {
     return (
       <Image
         image={image}
         resizable
         scaleToFill
-        aspectRatio={{ value: 1, contentMode: "fill" }}
         frame={{ width: size, height: size }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
       />
     )
   }
   return (
     <HStack frame={{ width: size, height: size }} alignment="center">
-      <Image systemName={failed ? "photo.badge.exclamationmark" : "photo"} />
-      {failed ? null : <Text>…</Text>}
+      <Image systemName={failed ? "photo.badge.exclamationmark" : "photo"} imageScale="small" />
     </HStack>
   )
 }

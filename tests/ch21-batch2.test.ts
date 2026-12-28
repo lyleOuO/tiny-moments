@@ -238,6 +238,6 @@ describe("21.8 random removed + migration additive", () => {
     const editor = readFileSync("scripting/tiny-moments/views/editor.tsx", "utf8");
     expect(editor).toContain("心情 / 天气与地点");
     const script = JSON.parse(readFileSync("scripting/tiny-moments/script.json", "utf8"));
-    expect(script.version).toBe("1.0.4");
+    expect(script.version).toBe("1.1.0");
   });
 });

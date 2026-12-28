@@ -110,6 +110,8 @@ export interface SiteAsset {
   width: number;
   height: number;
   size: number;
+  /** Stored format; absent on legacy WebP assets. */
+  format?: "webp" | "jpeg";
 }
 
 export interface SiteSettings {

@@ -67,6 +67,8 @@ export type SiteInfo = {
   postCountPrivate: number | null
   imageCount: number | null
   lastUpdatedAt: string | null
+  coverUrl: string | null
+  avatarUrl: string | null
 }
 
 export type PostListPage = {
@@ -76,6 +78,19 @@ export type PostListPage = {
   pinnedPosts: Post[]
   nextCursor: string | null
 }
+
+export type BatchAction = "private" | "public" | "pin" | "unpin" | "delete"
+export type BatchResult = { succeeded: number; failed: number; results: { id: string; ok: boolean; error?: string }[] }
+export type Revision = {
+  id: string; createdAt: string; content: string; postCreatedAt: string
+  visibility: Visibility; pinned: boolean; mood: string | null; city: string | null; imageCount: number
+}
+export type AdminStats = {
+  postCount: number; publicPostCount: number; privatePostCount: number; imageCount: number
+  totalBytes: number; thumbBytes: number; displayBytes: number; legacyBytes: number
+  coverBytes: number; avatarBytes: number; pendingUploads: number; cleanupTasks: number; failedMedia: number
+}
+export type SiteSettings = { name: string; description: string; coverUrl: string | null; avatarUrl: string | null }
 
 export type UploadedMedia = {
   id: string
@@ -243,6 +258,8 @@ function normalizeSite(raw: unknown): SiteInfo {
     postCountPrivate: asNumber(pick("post_count_private", "private_post_count")),
     imageCount: asNumber(pick("image_count", "media_count")),
     lastUpdatedAt: asIsoDate(pick("last_updated_at", "latest_post_at", "latest_at", "updated_at")),
+    coverUrl: asString(pick("cover_url")),
+    avatarUrl: asString(pick("avatar_url")),
   }
 }
 
@@ -454,6 +471,110 @@ export class ApiClient {
       width: asNumber(media.width),
       height: asNumber(media.height),
     }
+  }
+
+  /** 管理搜索（含私密，需 read）；游标分页。 */
+  async searchPosts(keyword: string, cursor: string | null, limit = 20): Promise<{ posts: Post[]; nextCursor: string | null }> {
+    const q = `?q=${encodeURIComponent(keyword)}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+    const data = await this.requestJson(`/api/v1/posts/search${q}`)
+    const raw = Array.isArray(data.posts) ? data.posts : []
+    return { posts: raw.map(normalizePost).filter((x): x is Post => x !== null), nextCursor: asString(data.next_cursor) }
+  }
+
+  async setPinned(id: string, pinned: boolean): Promise<Post> {
+    const data = await this.requestJson(`/api/v1/posts/${encodeURIComponent(id)}/pin`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pinned }),
+    })
+    const post = normalizePost(data.post ?? data)
+    if (!post) throw new ApiError(500, "internal_error", "操作成功但返回数据无法识别，请刷新确认")
+    return post
+  }
+
+  async setVisibility(id: string, visibility: Visibility): Promise<Post> {
+    const data = await this.requestJson(`/api/v1/posts/${encodeURIComponent(id)}/visibility`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visibility }),
+    })
+    const post = normalizePost(data.post ?? data)
+    if (!post) throw new ApiError(500, "internal_error", "操作成功但返回数据无法识别，请刷新确认")
+    return post
+  }
+
+  /** 批量管理（≤100 条）；删除需 delete 权限且不可撤销，调用方先确认。 */
+  async batchPosts(action: BatchAction, ids: string[]): Promise<BatchResult> {
+    const data = await this.requestJson("/api/v1/batch/posts", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ids }),
+    })
+    const raw = Array.isArray(data.results) ? data.results : []
+    return {
+      succeeded: asNumber(data.succeeded) ?? 0,
+      failed: asNumber(data.failed) ?? 0,
+      results: raw.map((r) => { const x = asRecord(r); return { id: asString(x.id) ?? "", ok: x.ok === true, error: asString(x.error) ?? undefined } }),
+    }
+  }
+
+  async listHistory(id: string): Promise<Revision[]> {
+    const data = await this.requestJson(`/api/v1/posts/${encodeURIComponent(id)}/history`)
+    const raw = Array.isArray(data.revisions) ? data.revisions : []
+    return raw.map((r) => {
+      const x = asRecord(r)
+      return {
+        id: asString(x.id) ?? "", createdAt: asIsoDate(x.created_at) ?? "",
+        content: typeof x.content === "string" ? x.content : "",
+        postCreatedAt: asIsoDate(x.post_created_at) ?? "",
+        visibility: x.visibility === "private" ? "private" as const : "public" as const,
+        pinned: x.pinned === true, mood: asString(x.mood), city: asString(x.city),
+        imageCount: asNumber(x.image_count) ?? 0,
+      }
+    }).filter((r) => r.id)
+  }
+
+  async restoreRevision(id: string, revisionId: string): Promise<Post> {
+    const data = await this.requestJson(
+      `/api/v1/posts/${encodeURIComponent(id)}/history/${encodeURIComponent(revisionId)}/restore`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    )
+    const post = normalizePost(data.post ?? data)
+    if (!post) throw new ApiError(500, "internal_error", "恢复成功但返回数据无法识别，请刷新确认")
+    return post
+  }
+
+  async updateSite(name: string, description: string): Promise<SiteSettings> {
+    const data = await this.requestJson("/api/v1/site", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ site_name: name, site_description: description }),
+    })
+    return { name: asString(data.site_name) ?? name, description: asString(data.site_description) ?? description,
+      coverUrl: asString(data.cover_url), avatarUrl: asString(data.avatar_url) }
+  }
+
+  /** 换封面/头像：单张 JPEG（服务端校验尺寸/体积/EXIF）。 */
+  async uploadSiteAsset(kind: "cover" | "avatar", data: Data, width: number, height: number): Promise<SiteSettings> {
+    const form = new FormData()
+    form.append("file", data, "image/jpeg", `${kind}.jpg`)
+    form.append("width", String(width)); form.append("height", String(height))
+    let response
+    try {
+      response = await fetch(`${this.siteUrl}/api/v1/site/${kind}`, {
+        method: "POST", headers: this.authHeaders(), body: form, timeout: TIMEOUT_SECONDS,
+      })
+    } catch { throw new ApiError(0, "network_error", fallbackMessage(0)) }
+    const out = await this.unwrap(response)
+    return { name: asString(out.site_name) ?? "", description: asString(out.site_description) ?? "",
+      coverUrl: asString(out.cover_url), avatarUrl: asString(out.avatar_url) }
+  }
+
+  async removeSiteAsset(kind: "cover" | "avatar"): Promise<void> {
+    await this.requestJson(`/api/v1/site/${kind}`, { method: "DELETE" })
+  }
+
+  async adminStats(): Promise<AdminStats> {
+    const d = await this.requestJson("/api/v1/admin/stats")
+    const n = (k: string) => asNumber(d[k]) ?? 0
+    return { postCount: n("post_count"), publicPostCount: n("public_post_count"),
+      privatePostCount: n("private_post_count"), imageCount: n("image_count"),
+      totalBytes: n("total_bytes"), thumbBytes: n("thumb_bytes"), displayBytes: n("display_bytes"),
+      legacyBytes: n("legacy_bytes"), coverBytes: n("cover_bytes"), avatarBytes: n("avatar_bytes"),
+      pendingUploads: n("pending_uploads"), cleanupTasks: n("cleanup_tasks"), failedMedia: n("failed_media") }
   }
 
   /**

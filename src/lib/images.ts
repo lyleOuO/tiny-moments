@@ -561,11 +561,12 @@ export function validateSiteAsset(
   input: VersionInput,
   kind: "cover" | "avatar",
   declared?: { width?: number; height?: number },
+  expectedKind: "webp" | "jpeg" = "webp",
 ): SiteAssetValidation {
   const label = kind === "cover" ? "封面图" : "头像";
   const maxBytes = kind === "cover" ? COVER_MAX_BYTES : AVATAR_MAX_BYTES;
   const maxLongest = kind === "cover" ? COVER_MAX_LONGEST : AVATAR_MAX_LONGEST;
-  const result = validateVersion(input, label, maxBytes, maxLongest, maxLongest * maxLongest);
+  const result = validateVersion(input, label, maxBytes, maxLongest, maxLongest * maxLongest, expectedKind);
   if (!result.ok) return result;
   const { width, height, size } = result.version;
   if (
@@ -580,7 +581,7 @@ export function validateSiteAsset(
   return { ok: true, width, height, size };
 }
 
-/** R2 key for a site asset: site/cover/{asset_id}.webp */
-export function siteAssetKey(kind: "cover" | "avatar", assetId: string): string {
-  return `site/${kind}/${assetId}.webp`;
+/** R2 key for a site asset: site/cover/{asset_id}.webp|.jpg */
+export function siteAssetKey(kind: "cover" | "avatar", assetId: string, extension = "webp"): string {
+  return `site/${kind}/${assetId}.${extension}`;
 }

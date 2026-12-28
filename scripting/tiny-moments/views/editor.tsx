@@ -524,8 +524,8 @@ export function EditorView({
                 image={item.preview}
                 resizable
                 scaleToFill
-                aspectRatio={{ value: 1, contentMode: "fill" }}
                 frame={{ width: 52, height: 52 }}
+                clipShape={{ type: "rect", cornerRadius: 8 }}
               />
             ) : (
               <Thumb client={client} url={item.thumbUrl} size={52} />

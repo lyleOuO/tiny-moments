@@ -393,7 +393,7 @@ async function serveSiteAsset(
   if (!object) return c.text("Not found", 404);
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("content-type", "image/webp");
+  headers.set("content-type", asset.format === "jpeg" || asset.key.endsWith(".jpg") ? "image/jpeg" : "image/webp");
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("etag", object.httpEtag);
   headers.set("x-content-type-options", "nosniff");
@@ -1137,10 +1137,10 @@ pages.get("/admin/export.zip", async (c) => {
     });
   }
   if (settings.cover) {
-    files.push({ name: "site/cover.webp", key: settings.cover.key, size: settings.cover.size });
+    files.push({ name: `site/cover.${settings.cover.format === "jpeg" ? "jpg" : "webp"}`, key: settings.cover.key, size: settings.cover.size });
   }
   if (settings.avatar) {
-    files.push({ name: "site/avatar.webp", key: settings.avatar.key, size: settings.avatar.size });
+    files.push({ name: `site/avatar.${settings.avatar.format === "jpeg" ? "jpg" : "webp"}`, key: settings.avatar.key, size: settings.avatar.size });
   }
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > BACKUP_MAX_BYTES) {
@@ -1160,8 +1160,8 @@ pages.get("/admin/export.zip", async (c) => {
       image.package_path = files[fileIndex++]?.name ?? null;
     }
   }
-  if (data.site.cover) data.site.cover.package_path = "site/cover.webp";
-  if (data.site.avatar) data.site.avatar.package_path = "site/avatar.webp";
+  if (data.site.cover) data.site.cover.package_path = `site/cover.${settings.cover?.format === "jpeg" ? "jpg" : "webp"}`;
+  if (data.site.avatar) data.site.avatar.package_path = `site/avatar.${settings.avatar?.format === "jpeg" ? "jpg" : "webp"}`;
   const dataJson = new TextEncoder().encode(JSON.stringify(data, null, 2));
   const readme = new TextEncoder().encode(
     [

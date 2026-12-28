@@ -351,3 +351,31 @@ export function loadThumb(client: ApiClient, url: string): Promise<UIImage | nul
   thumbInflight.set(key, promise)
   return promise
 }
+
+/** 封面/头像单图 JPEG 压缩（服务端上限：封面 1600px/300KB，头像方形 512px/30KB）。 */
+export async function compressSiteAsset(
+  result: PHPickerResult,
+  kind: "cover" | "avatar",
+): Promise<{ data: Data; width: number; height: number; preview: UIImage }> {
+  let source = await result.uiImage()
+  if (!source) {
+    const path = await result.imagePath().catch(() => null)
+    if (path) source = UIImage.fromFile(path)
+  }
+  if (!source) throw new ImageProcessError("这张图片无法解码，请换一张")
+  if (Math.max(source.width, source.height) > MAX_SOURCE_EDGE || source.width * source.height > MAX_SOURCE_PIXELS) {
+    throw new ImageProcessError("这张图片像素过大，请缩小后重试")
+  }
+  const maxEdge = kind === "cover" ? 1600 : 512
+  const hardBytes = kind === "cover" ? 300 * 1024 : 30 * 1024
+  let rendered = renderScaled(source, maxEdge)
+  if (kind === "avatar" && rendered.width !== rendered.height) {
+    // 服务端要求方形：按短边渲染为正方形（可能拉伸，建议选方形图，真机待验）。
+    const side = Math.min(rendered.width, rendered.height)
+    const scale = Math.max(1, rendered.scale || 1)
+    rendered = rendered.renderedIn({ width: side / scale, height: side / scale }) ?? rendered
+  }
+  const data = encodeJpeg(rendered, [0.82, 0.75, 0.68, 0.6, 0.52, 0.45], hardBytes, hardBytes, kind === "cover" ? "封面图" : "头像")
+  const dims = jpegDimensions(data.toUint8Array() ?? new Uint8Array()) ?? { width: rendered.width, height: rendered.height }
+  return { data, width: dims.width, height: dims.height, preview: rendered }
+}
