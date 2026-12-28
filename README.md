@@ -150,7 +150,7 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 
 ## Scripting 手机客户端
 
-`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、置顶区与置顶标记、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、置顶开关、补发日期、心情/天气可选、城市手填、本地草稿）、删除确认；v1.1.0 起另有管理动态（搜索/批量/快捷切换/编辑历史）与站点与数据（名称/介绍、封面/头像、统计）页，列表行固定缩略图与单行副行排版。导出与 Token 管理仍在网页后台。Token 只存手机 Keychain。
+`scripting/tiny-moments/` 是随仓库交付的 [Scripting](https://scriptingapp.github.io/zh/guide/Quick%20Start) 客户端源码：原生 iOS 界面，列表下拉刷新/分页、置顶区与置顶标记、私密锁标记、发布/编辑（相册多选 ≤12 张、逐张 JPEG 压缩上传与重试、仅自己可见、置顶开关、补发日期、心情/天气可选、城市手填、本地草稿）、删除确认；v1.1.0 起另有管理动态（搜索/批量/快捷切换/编辑历史）与站点与数据（名称/介绍、封面/头像、统计）页，v1.1.1 管理页批量操作选中后展开、圆形勾选、64×64 缩略图与 Asia/Shanghai 时间。导出与 Token 管理仍在网页后台。Token 只存手机 Keychain。
 
 使用步骤：
 

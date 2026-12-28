@@ -213,17 +213,17 @@ describe("plain background + auto-load wiring (2026-12-29)", () => {
     expect(api).toContain("excludePinned: true");
   });
 
-  it("Scripting v1.1.0: pin toggle, draft field, pinned section", () => {
+  it("Scripting v1.1.1: pin toggle, draft field, pinned section", () => {
     const scriptJson = JSON.parse(
       readFileSync("scripting/tiny-moments/script.json", "utf8"),
     ) as { version: string };
-    expect(scriptJson.version).toBe("1.1.0");
+    expect(scriptJson.version).toBe("1.1.1");
     const editor = readFileSync("scripting/tiny-moments/views/editor.tsx", "utf8");
     expect(editor).toContain('title="置顶"');
     expect(editor).toContain("isPinned");
     const home = readFileSync("scripting/tiny-moments/views/home.tsx", "utf8");
     expect(home).toContain("pinnedPosts");
-    expect(home).toContain('systemImage="pin.fill"');
+    expect(home).toContain("📌置顶");
     const client = readFileSync("scripting/tiny-moments/api.ts", "utf8");
     expect(client).toContain("pinned_posts");
     expect(client).toContain("pinned: payload.pinned");

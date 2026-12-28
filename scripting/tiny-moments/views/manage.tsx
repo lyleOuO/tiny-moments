@@ -1,10 +1,12 @@
-// 动态管理（v1.1.0）：搜索（含私密）、多选批量、单条置顶/私密快捷切换、历史入口。
+// 动态管理（v1.1.1）：搜索（含私密）、多选批量、单条置顶/私密快捷切换、历史入口。
 // 批量删除不可撤销（API 删除语义），执行前二次确认；其余批量动作逐条反馈成败。
 
 import {
   Button,
   HStack,
+  Image,
   Label,
+  LazyVGrid,
   List,
   NavigationLink,
   Section,
@@ -18,6 +20,7 @@ import {
 } from "scripting"
 import {
   errorMessage,
+  formatShanghaiDateTime,
   moodLabel,
   type ApiClient,
   type BatchAction,
@@ -199,17 +202,55 @@ export function ManageView({
           }}
         />
         {selectMode ? (
-          <VStack alignment="leading" spacing={6}>
-            <Text>{`已选 ${selected.length} 条（单次最多 100 条）`}</Text>
-            <HStack spacing={8}>
-              <Button title="全选本页" disabled={busy} action={() => setSelected(posts.slice(0, 100).map((p) => p.id))} />
-              <Button title="清空" disabled={busy} action={() => setSelected([])} />
+          <VStack
+            alignment="leading"
+            spacing={14}
+            listRowInsets={{ top: 14, bottom: 14, leading: 16, trailing: 16 }}
+          >
+            <HStack spacing={12}>
+              <Text>{`已选 ${selected.length} 条`}</Text>
+              <Text font="footnote" foregroundStyle="secondaryLabel">单次最多 100 条</Text>
+              <Spacer />
+              <Button
+                title="全选本页"
+                buttonStyle="borderless"
+                disabled={busy}
+                action={() => setSelected(posts.slice(0, 100).map((p) => p.id))}
+              />
+              <Button
+                title="清空"
+                buttonStyle="borderless"
+                disabled={busy || selected.length === 0}
+                action={() => setSelected([])}
+              />
             </HStack>
-            <Button title="批量置顶" systemImage="pin" disabled={busy || selected.length === 0} action={() => void batch("pin", "批量置顶")} />
-            <Button title="批量取消置顶" systemImage="pin.slash" disabled={busy || selected.length === 0} action={() => void batch("unpin", "批量取消置顶")} />
-            <Button title="批量设为仅自己可见" systemImage="lock" disabled={busy || selected.length === 0} action={() => void batch("private", "批量设为仅自己可见")} />
-            <Button title="批量恢复公开" systemImage="lock.open" disabled={busy || selected.length === 0} action={() => void batch("public", "批量恢复公开")} />
-            <Button title="批量删除" systemImage="trash" role="destructive" disabled={busy || selected.length === 0} action={() => void batch("delete", "批量删除")} />
+            {selected.length > 0 ? (
+              <LazyVGrid
+                columns={[
+                  { size: { type: "flexible", min: 120, max: "infinity" } },
+                  { size: { type: "flexible", min: 120, max: "infinity" } },
+                ]}
+                alignment="leading"
+                spacing={12}
+              >
+                <Button title="置顶" systemImage="pin" buttonStyle="bordered" controlSize="large" disabled={busy} action={() => void batch("pin", "批量置顶")} />
+                <Button title="取消置顶" systemImage="pin.slash" buttonStyle="bordered" controlSize="large" disabled={busy} action={() => void batch("unpin", "批量取消置顶")} />
+                <Button title="设为私密" systemImage="lock" buttonStyle="bordered" controlSize="large" disabled={busy} action={() => void batch("private", "批量设为仅自己可见")} />
+                <Button title="恢复公开" systemImage="lock.open" buttonStyle="bordered" controlSize="large" disabled={busy} action={() => void batch("public", "批量恢复公开")} />
+                <Button
+                  title="批量删除"
+                  systemImage="trash"
+                  role="destructive"
+                  foregroundStyle="red"
+                  buttonStyle="bordered"
+                  controlSize="large"
+                  disabled={busy}
+                  action={() => void batch("delete", "批量删除")}
+                />
+              </LazyVGrid>
+            ) : (
+              <Text font="footnote" foregroundStyle="secondaryLabel">勾选动态后显示批量操作</Text>
+            )}
           </VStack>
         ) : null}
       </Section>
@@ -225,17 +266,34 @@ export function ManageView({
         {loading && posts.length === 0 ? <Text>加载中…</Text> : null}
         {!loading && posts.length === 0 ? <Text>{searching ? "没有找到匹配的动态。" : "还没有动态。"}</Text> : null}
         {posts.map((post) => (
-          <VStack key={post.id} alignment="leading" spacing={4}>
-            <HStack spacing={10}>
+          <VStack
+            key={post.id}
+            alignment="leading"
+            spacing={10}
+            listRowInsets={{ top: 12, bottom: 12, leading: 16, trailing: 16 }}
+          >
+            <HStack spacing={12}>
               {selectMode ? (
-                <Toggle title="" value={selected.includes(post.id)} onChanged={(on: boolean) => toggleSelected(post.id, on)} />
+                <Button
+                  buttonStyle="plain"
+                  frame={{ width: 32, height: 44 }}
+                  accessibilityLabel={selected.includes(post.id) ? "取消选择这条动态" : "选择这条动态"}
+                  accessibilityValue={selected.includes(post.id) ? "已选" : "未选"}
+                  action={() => toggleSelected(post.id, !selected.includes(post.id))}
+                >
+                  <Image
+                    systemName={selected.includes(post.id) ? "checkmark.circle.fill" : "circle"}
+                    imageScale="large"
+                    foregroundStyle={selected.includes(post.id) ? "blue" : "secondaryLabel"}
+                  />
+                </Button>
               ) : null}
-              {post.images.length > 0 ? <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={48} /> : null}
-              <VStack alignment="leading" spacing={2}>
+              {post.images.length > 0 ? <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={64} /> : null}
+              <VStack alignment="leading" spacing={5}>
                 <Text lineLimit={1} truncationMode="tail">{firstLine(post)}</Text>
-                <Text font="footnote" lineLimit={1} truncationMode="tail">
+                <Text font="footnote" foregroundStyle="secondaryLabel" lineLimit={2}>
                   {[
-                    post.createdAt.slice(0, 16).replace("T", " "),
+                    formatShanghaiDateTime(post.createdAt),
                     post.images.length > 0 ? `${post.images.length}图` : null,
                     post.pinned ? "📌置顶" : null,
                     post.visibility === "private" ? "🔒私密" : null,
@@ -247,7 +305,7 @@ export function ManageView({
               <Spacer />
             </HStack>
             {!selectMode ? (
-              <HStack spacing={10}>
+              <HStack spacing={16}>
                 <NavigationLink
                   destination={
                     <EditorView
@@ -264,12 +322,14 @@ export function ManageView({
                 <Button
                   title={post.pinned ? "取消置顶" : "置顶"}
                   systemImage={post.pinned ? "pin.slash" : "pin"}
+                  buttonStyle="borderless"
                   disabled={busy}
                   action={() => void quick(post, "pin")}
                 />
                 <Button
                   title={post.visibility === "private" ? "恢复公开" : "仅自己可见"}
                   systemImage={post.visibility === "private" ? "lock.open" : "lock"}
+                  buttonStyle="borderless"
                   disabled={busy}
                   action={() => void quick(post, "visibility")}
                 />

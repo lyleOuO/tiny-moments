@@ -34,6 +34,19 @@ export function moodLabel(value: string | null): string | null {
   return found ? `${found.icon} ${found.label}` : null
 }
 
+/**
+ * 按站点时区 Asia/Shanghai（固定 UTC+8）格式化动态时间。
+ * API 返回 UTC ISO；不能直接截取字符串，否则会比北京时间晚 8 小时。
+ * 首页、管理页与历史页共用，避免各页口径不一致。
+ */
+export function formatShanghaiDateTime(iso: string): string {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return iso
+  const d = new Date(ms + 8 * 60 * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+}
+
 export type PostImage = {
   id: string
   thumbUrl: string | null

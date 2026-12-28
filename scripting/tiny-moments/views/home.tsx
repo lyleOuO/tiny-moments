@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from "scripting"
-import { ApiError, errorMessage, moodLabel, type ApiClient, type Post, type SiteInfo } from "../api"
+import { ApiError, errorMessage, formatShanghaiDateTime, moodLabel, type ApiClient, type Post, type SiteInfo } from "../api"
 import type { AppConfig } from "../store"
 import { ConfigView } from "./config"
 import { EditorView } from "./editor"
@@ -36,14 +36,6 @@ function firstLine(post: Post): string {
     .find((part) => part.length > 0)
   if (!line) return post.images.length > 0 ? "图片动态" : "（无正文）"
   return line.length > 60 ? `${line.slice(0, 60)}…` : line
-}
-
-function formatDate(iso: string): string {
-  const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return iso
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 export function HomeView({
@@ -212,6 +204,7 @@ export function HomeView({
   const renderPost = (post: Post) => (
     <NavigationLink
       key={post.id}
+      listRowInsets={{ top: 10, bottom: 10, leading: 16, trailing: 16 }}
       destination={editorDestination(post)}
       trailingSwipeActions={{
         allowsFullSwipe: false,
@@ -226,15 +219,15 @@ export function HomeView({
         ],
       }}
     >
-      <HStack spacing={10}>
+      <HStack spacing={12}>
         {post.images.length > 0 ? (
-          <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={56} />
+          <Thumb client={client} url={post.images[0]?.thumbUrl ?? null} size={64} />
         ) : null}
-        <VStack alignment="leading" spacing={3}>
+        <VStack alignment="leading" spacing={5}>
           <Text lineLimit={1} truncationMode="tail">{firstLine(post)}</Text>
           <Text font="footnote" lineLimit={1} truncationMode="tail">
             {[
-              formatDate(post.createdAt),
+              formatShanghaiDateTime(post.createdAt),
               post.images.length > 0 ? `${post.images.length}图` : null,
               post.pinned ? "📌置顶" : null,
               moodLabel(post.mood),

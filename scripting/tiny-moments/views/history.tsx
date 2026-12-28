@@ -1,7 +1,7 @@
-// 编辑历史（v1.1.0）：查看上一版快照并恢复（恢复前当前版自动留档，可再撤回）。
+// 编辑历史（v1.1.1）：查看上一版快照并恢复（恢复前当前版自动留档，可再撤回）。
 
 import { Button, HStack, Label, List, Section, Text, VStack, useEffect, useState } from "scripting"
-import { errorMessage, moodLabel, type ApiClient, type Post, type Revision } from "../api"
+import { errorMessage, formatShanghaiDateTime, moodLabel, type ApiClient, type Post, type Revision } from "../api"
 
 export function HistoryView({
   client,
@@ -70,10 +70,10 @@ export function HistoryView({
         {loading ? <Text>加载中…</Text> : null}
         {!loading && !error && revisions.length === 0 ? <Text>还没有历史版本，编辑一次后会出现。</Text> : null}
         {revisions.map((revision) => (
-          <VStack key={revision.id} alignment="leading" spacing={4}>
+          <VStack key={revision.id} alignment="leading" spacing={8} listRowInsets={{ top: 12, bottom: 12, leading: 16, trailing: 16 }}>
             <Text>{revision.content.trim() ? revision.content.slice(0, 120) : "（图片动态）"}</Text>
             <HStack spacing={6}>
-              <Text>{`留档于 ${revision.createdAt.slice(0, 16).replace("T", " ")}`}</Text>
+              <Text>{`留档于 ${formatShanghaiDateTime(revision.createdAt)}`}</Text>
               {revision.imageCount > 0 ? <Text>{`${revision.imageCount} 张图`}</Text> : null}
               {revision.pinned ? <Label title="置顶" systemImage="pin.fill" /> : null}
               {revision.visibility === "private" ? <Label title="仅自己可见" systemImage="lock.fill" /> : null}

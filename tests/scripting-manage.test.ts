@@ -13,7 +13,7 @@ function jpegHeader(width: number, height: number): Uint8Array {
   return b;
 }
 
-describe("Scripting management API v1 (client v1.1.0)", () => {
+describe("Scripting management API v1 (client v1.1.1)", () => {
   const api = readFileSync("src/routes/api.ts", "utf8");
   const v1 = api.slice(api.indexOf("apiV1.get(\"/posts/search\""));
 
@@ -64,9 +64,9 @@ describe("Scripting management API v1 (client v1.1.0)", () => {
     expect(siteAssetKey("avatar", "abc")).toBe("site/avatar/abc.webp");
   });
 
-  it("client v1.1.0 wires manage/site/history views", () => {
+  it("client v1.1.1 wires manage/site/history views", () => {
     const script = JSON.parse(readFileSync("scripting/tiny-moments/script.json", "utf8"));
-    expect(script.version).toBe("1.1.0");
+    expect(script.version).toBe("1.1.1");
     const home = readFileSync("scripting/tiny-moments/views/home.tsx", "utf8");
     expect(home).toContain("ManageView");
     expect(home).toContain("SiteAdminView");
@@ -74,6 +74,14 @@ describe("Scripting management API v1 (client v1.1.0)", () => {
     expect(manage).toContain("多选模式");
     expect(manage).toContain("批量删除");
     expect(manage).toContain("HistoryView");
+    expect(manage).toContain("selected.length > 0");
+    expect(manage).toContain("LazyVGrid");
+    expect(manage).toContain("checkmark.circle.fill");
+    expect(manage).toContain("size={64}");
+    expect(manage).toContain("formatShanghaiDateTime(post.createdAt)");
+    expect(manage).not.toContain("post.createdAt.slice(0, 16)");
+    expect(home).toContain("formatShanghaiDateTime(post.createdAt)");
+    expect(home).toContain("size={64}");
     const siteAdmin = readFileSync("scripting/tiny-moments/views/site-admin.tsx", "utf8");
     expect(siteAdmin).toContain("数据概览");
     expect(siteAdmin).toContain("网页后台");

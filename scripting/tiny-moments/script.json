@@ -3,7 +3,7 @@
   "entry": "index.tsx",
   "icon": "photo.stack.fill",
   "color": "rgba(24, 24, 27, 1)",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "runInApp": true,
   "description": "Browse, publish, edit, search, batch-manage posts and site settings from your iPhone via the site API.",
   "localizedNames": {
