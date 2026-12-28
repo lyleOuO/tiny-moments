@@ -1,7 +1,7 @@
 /**
  * Local draft autosave for the writing desk (PRD v1.3 5.3).
  *
- * Unpublished title / body / already-uploaded media ids are kept in the
+ * Unpublished body / post date / already-uploaded media ids are kept in the
  * browser's localStorage only — never on the server, never image binaries.
  * Drafts expire after 7 days; the "new post" draft and each "edit post"
  * draft use separate keys so they never overwrite each other.
@@ -12,8 +12,9 @@
  */
 
 export interface DraftData {
-  title: string;
   content: string;
+  /** datetime-local value for the backdated 动态日期, or null. */
+  postDate: string | null;
   /** Ordered ids of already-uploaded (ready) media. */
   mediaIds: string[];
   /** Epoch milliseconds when the draft was saved. */
@@ -93,9 +94,14 @@ export function loadDraft(
       clearDraft(key, storage);
       return null;
     }
+    // Legacy drafts may carry a title field (removed 2026-12-28);
+    // it is simply ignored.
     return {
-      title: typeof parsed.title === "string" ? parsed.title : "",
       content: typeof parsed.content === "string" ? parsed.content : "",
+      postDate:
+        typeof parsed.postDate === "string" && parsed.postDate
+          ? parsed.postDate
+          : null,
       mediaIds: Array.isArray(parsed.mediaIds)
         ? parsed.mediaIds.filter(
             (id): id is string => typeof id === "string" && id.length > 0,
@@ -121,8 +127,8 @@ export function saveDraft(
   const { storage, now } = resolveOptions(options);
   if (!storage) return false;
   const payload: DraftData = {
-    title: data.title ?? "",
     content: data.content ?? "",
+    postDate: data.postDate ?? null,
     mediaIds: [...(data.mediaIds ?? [])],
     savedAt: typeof data.savedAt === "number" ? data.savedAt : now,
   };
@@ -151,7 +157,6 @@ export function clearDraft(
 /** True when a draft holds anything worth offering to restore. */
 export function draftHasContent(draft: DraftData | null): boolean {
   return Boolean(
-    draft &&
-      (draft.title.trim() || draft.content.trim() || draft.mediaIds.length > 0),
+    draft && (draft.content.trim() || draft.mediaIds.length > 0),
   );
 }

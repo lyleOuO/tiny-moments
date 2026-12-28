@@ -31,29 +31,16 @@ export function PostCard(props: { post: PostWithMedia; detail?: boolean }) {
         <time datetime={new Date(post.created_at).toISOString()}>
           {detail ? formatDateTime(post.created_at) : formatTimeOfDay(post.created_at)}
         </time>
-        {detail && post.updated_at > post.created_at ? (
-          <span>
-            · 编辑于{" "}
-            <time datetime={new Date(post.updated_at).toISOString()}>
-              {formatDateTime(post.updated_at)}
-            </time>
-          </span>
-        ) : null}
         {!detail ? (
           <a href={`/post/${post.id}`} class="tm-post-detail-link">
             详情
           </a>
         ) : null}
       </div>
-      {post.title ? (
-        detail ? (
-          <h1 class="tm-post-title">{post.title}</h1>
-        ) : (
-          <h2 class="tm-post-title">
-            <a href={`/post/${post.id}`}>{post.title}</a>
-          </h2>
-        )
-      ) : null}
+      {/* Moments have no title (2026-12-28 owner decision): body + images
+          only. Legacy posts.title values stay in the DB / exports but are
+          never rendered. No "编辑于" line either — with backdated posts
+          updated_at > created_at no longer implies an edit. */}
       {post.content.trim() ? (
         <div
           class={`tm-markdown tm-post-body ${truncated ? "is-truncated" : ""}`}

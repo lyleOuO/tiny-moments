@@ -12,9 +12,10 @@
  *   individually, at most 2 at a time, with its own idempotency key
  *   (generated when queued, reused on retry) and the display file's
  *   SHA-256 fingerprint. Media and publishing are separate: publishing
- *   only sends title, body, ordered media_ids and a publish
+ *   only sends body, ordered media_ids, the optional backdated
+ *   动态日期 and a publish
  *   idempotency key derived from the payload signature.
- * - Unpublished work is autosaved to localStorage (title / body /
+ * - Unpublished work is autosaved to localStorage (body / post date /
  *   ready media ids + order, 1s throttle, 7-day expiry, separate keys
  *   for new vs. edit) and offered for restore on return.
  */
@@ -53,8 +54,8 @@ interface Initial {
   mode: "new" | "edit";
   post: {
     id: string;
-    title: string;
     content: string;
+    created_at?: number;
     media: InitialMedia[];
   } | null;
 }
@@ -112,7 +113,8 @@ const isNew = initial.mode === "new" || !initial.post;
 const postId = initial.post?.id ?? null;
 
 const form = $<HTMLFormElement>("editor-form");
-const titleInput = $<HTMLInputElement>("editor-title");
+const dateInput = $<HTMLInputElement>("editor-date");
+const dateClearButton = $<HTMLButtonElement>("editor-date-clear");
 const contentInput = $<HTMLTextAreaElement>("content");
 const editPane = $("write-edit-pane");
 const previewPane = $("write-preview-pane");
@@ -251,14 +253,31 @@ editor?.codemirror.on("change", onContentChanged);
 contentInput?.addEventListener("input", () => {
   if (!editor) onContentChanged();
 });
-titleInput?.addEventListener("input", () => {
+// Backdated 动态日期: edit mode prefills the post's current date in
+// local time; new posts start empty (= publish now). The value is
+// submitted as an ISO string with timezone offset.
+function toLocalInputValue(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const initialDateValue =
+  !isNew && initial.post?.created_at ? toLocalInputValue(initial.post.created_at) : "";
+if (dateInput && initialDateValue && !dateInput.value) {
+  dateInput.value = initialDateValue;
+}
+dateInput?.addEventListener("change", () => {
   dirty = true;
   scheduleDraft();
   updatePublishState();
 });
-if (titleInput && initial.post?.title && !titleInput.value) {
-  titleInput.value = initial.post.title;
-}
+dateClearButton?.addEventListener("click", () => {
+  if (!dateInput || !dateInput.value) return;
+  dateInput.value = "";
+  dirty = true;
+  scheduleDraft();
+  updatePublishState();
+});
 
 // ----------------------------------------------------------------- preview
 
@@ -343,12 +362,12 @@ function readyMediaIds(): string[] {
 
 function saveDraftNow(): void {
   const data = {
-    title: titleInput?.value ?? "",
     content: getContent(),
+    postDate: dateInput?.value || null,
     mediaIds: readyMediaIds(),
   };
   const empty =
-    !data.title.trim() && !data.content.trim() && data.mediaIds.length === 0;
+    !data.content.trim() && data.mediaIds.length === 0 && !data.postDate;
   if (empty && isNew) {
     clearDraft(draftStorageKey);
     draftSavedAt = null;
@@ -371,7 +390,7 @@ function scheduleDraft(): void {
 function draftDiffersFromInitial(draft: DraftData): boolean {
   const initialIds = (initial.post?.media ?? []).map((m) => m.id);
   return (
-    draft.title !== (initial.post?.title ?? "") ||
+    (draft.postDate ?? "") !== initialDateValue ||
     draft.content !== (initial.post?.content ?? "") ||
     draft.mediaIds.length !== initialIds.length ||
     draft.mediaIds.some((id, i) => id !== initialIds[i])
@@ -396,7 +415,7 @@ draftRestoreButton?.addEventListener("click", () => {
   const draft = pendingDraft;
   pendingDraft = null;
   if (draftBanner) draftBanner.hidden = true;
-  if (titleInput) titleInput.value = draft.title;
+  if (dateInput) dateInput.value = draft.postDate ?? "";
   setContent(draft.content);
   // Restored media are already-uploaded ready items; removing one only
   // unreferences it locally (server cleanup handles the rest). Images
@@ -1061,6 +1080,17 @@ form?.addEventListener("submit", async (event) => {
     return;
   }
 
+  const dateValue = dateInput?.value ?? "";
+  const postDate = dateValue ? new Date(dateValue) : null;
+  if (postDate && Number.isNaN(postDate.getTime())) {
+    showError("动态日期格式不正确。");
+    return;
+  }
+  if (postDate && postDate.getTime() > Date.now() + 5 * 60 * 1000) {
+    showError("动态日期不能晚于现在");
+    return;
+  }
+
   const mediaIds = readyMediaIds();
   if (mediaIds.length !== items.length) {
     showError("有图片尚未上传完成，请稍后再发布。");
@@ -1068,9 +1098,9 @@ form?.addEventListener("submit", async (event) => {
   }
 
   const payload = {
-    title: titleInput?.value.trim() || null,
     content,
     media_ids: mediaIds,
+    post_date: postDate ? postDate.toISOString() : null,
   };
   // Publish idempotency: same payload signature reuses the same key, so
   // a retry after a timeout cannot create a duplicate post.

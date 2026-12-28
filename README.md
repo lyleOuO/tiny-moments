@@ -80,15 +80,16 @@ npm run typecheck
 
 ## 功能与安全要点
 
-- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）左下叠头像（无头像首字占位）/站点名/简介，信息区展示动态数/图片数/最近更新；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；`/post/:id` 详情（404、Open Graph、规范 URL）；图片网格规则 1 张单图原比例、2 张两列、3 张三列、4 张 2×2、5–12 张三列（1:1 裁切）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），支持滑动/缩放/键盘/序号/焦点返回。
+- **公开只读（微信封面 + 微博信息区 + 内容流，无任何社交功能）：** 首页可选封面（桌面 300px/移动 180px，无封面渐变降级）左下叠头像（无头像首字占位）/站点名/简介，信息区展示动态数/图片数/最近更新；内容最大宽 680px，按站点时区（默认 Asia/Shanghai）日期分组（今天/昨天/日期，加载更多跨页衔接不重复标题）、游标分页、图片懒加载与 aspect-ratio 预留防 CLS、空状态；`/post/:id` 详情（404、分享卡片 Open Graph/Twitter meta、规范 URL；首页图取封面/头像，详情图取首图 display，`og:title` 取正文摘要首行）；动态无标题，正文即内容（存量标题前台不展示，导出仍保留）；深色模式跟随系统（令牌翻转 + 双 `theme-color`，无手动开关、无 PWA）；图片网格规则 1 张单图原比例、2 张两列、3 张三列、4 张 2×2、5–12 张三列（1:1 裁切）+ 定版 `sizes`；PhotoSwipe 灯箱首次点击图片时才动态加载（失败降级为打开 display 图），支持滑动/缩放/键盘/序号/焦点返回。
 - **单管理员：** `/login` 密码登录（只读 Secret）、HttpOnly + Secure + SameSite=Lax Cookie、D1 只存令牌哈希、退出失效、未登录访问后台跳转登录页、写入 API 返回 401、登录失败限流（同一 IP 15 分钟内失败 5 次锁定）、写入请求 CSRF/来源校验。
-- **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存标题/正文/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）。
+- **写作台（手机发布优先）：** 桌面 Markdown 编辑 + 同款服务端安全预览分栏（`/api/preview` 防抖 + 竞态保护），移动端编辑/预览 tab 切换；EasyMDE 精简工具栏（关闭 autosave 与自带上传，初始化失败自动回退普通文本框）；相册多选 + 拍照双入口，支持文件拖入、粘贴图片、队列拖拽排序（↑/↓ 兜底）；逐张压缩上传并显示进度、压缩后大小、thumb/display 状态、失败重试与移除；固定发布区 + 发布前检查（正文与图片不能同时为空、纯图片可发、全部图片 ready、无失败项）；未发布内容本地自动暂存（localStorage，只存正文/动态日期/media_id/顺序，不存图片二进制，7 天过期，恢复需确认，发布成功清除；共用设备请注意隐私）；可选「动态日期」补发旧照片（留空为现在、编辑预填当前日期、不能晚于现在，动态按该日期进入时间线）。
 - **图片管线（PRD V1.3 第 10 章）：** 逐张浏览器压缩，**只存 WebP**（取消 JPEG 回退，绝不回退原图；原生 Canvas 支持 WebP 编码时直接编码，iOS Safari 等不支持的浏览器在选图时懒加载 @jsquash/webp WASM 编码器——构建期打包、Workers Assets 同源分发、不用 CDN——完成同样的 WebP 编码，质量降档逻辑不变）：display 最长边 ≤1920px、起始质量 0.82、目标 ≤1.5MB、降档下限 0.60、硬上限 2MB；thumb 最长边 640px、起始 0.75、目标 ≤150KB、下限 0.55、硬上限 300KB。原始单张 ≤10MB、≤50MP、单边 ≤12000px；单次原始总 ≤60MB/总像素 ≤300MP/压缩后总 ≤20MB。小图不放大，保留方向与透明，清除 EXIF/GPS；HEIC/AVIF 按浏览器解码探测，GIF/动画取首帧并提示，损坏文件拦截。R2 只存 `moments/YYYY/MM/{image_id}/thumb.webp|display.webp`，**不保存原图**；首页用 thumb，详情/灯箱用 display。封面（≤300KB）与头像（方形 ≤30KB）走同一管线，后台可上传/替换/移除，存 `site/cover|avatar/` 独立路径，替换先写新引用再清理旧对象。
 - **幂等与媒体状态机：** 上传与发布分离——逐张上传带客户端 UUID 幂等键（+指纹校验，服务端唯一约束，重复提交返回同一 media，同键异内容 409），发布只提交有序 `media_id` 列表 + `Idempotency-Key`（重复返回同一动态）。媒体状态落库 `pending → ready → deleting → deleted/failed` 并校验转移；删除动态先软隐藏（`deleted_at`，前台立即不可见）再异步清 R2，编辑移除/失败清理/孤儿巡检（Cron，含 `site/` 命名空间，24 小时宽限）统一走引用检查防误删，`failed` 自动重试。未引用暂存保留 7 天（覆盖本地暂存恢复窗口）后清理。
+- **数据导出：** 后台「数据导出」区可下载 JSON / Markdown 备份（`GET /admin/export.json`、`/admin/export.md`，仅管理员）：含站点设置与全部未删除动态（正文、时间、图片 thumb/display 绝对 URL 与 R2 key），不含密码等任何 Secret；图片本体不打包，为线上链接，完整备份仍需按下方「备份与恢复」备份 D1+R2。
 - **存储统计：** 后台展示动态/图片总数与 thumb/display/存量/封面/头像/总占用及暂存/删除中/失败计数（按 D1 元数据汇总），接口 `GET /api/admin/storage-stats` 仅管理员可访问。
 - **Markdown 安全：** 受限渲染器只生成白名单标签，原始 HTML 一律转义为文本，链接协议仅允许 `http/https/mailto` 与站内相对路径，`javascript:` 等危险协议降级为纯文本，Markdown 图片仅允许引用本站 `/media/:id`。
 - **图片校验与安全头：** 服务端独立校验 WebP 头/宽高/总像素/大小与比例（不全量解码、不引入 Sharp），拒绝 SVG/伪装文件/JPEG/PNG 存储格式；任一版本失败整图失败并清理已写入对象。Worker 代理（`/media/:id/thumb|display`、旧 `/media/:id` 兼容存量单版本、`/site/cover|avatar`）带正确 Content-Type + `nosniff` + 长期缓存/ETag，仅 `ready` 媒体公开。Markdown 白名单 + URL 协议白名单 + 外链 `rel="noopener noreferrer"`；全站 CSP（脚本仅同源 + `wasm-unsafe-eval` 仅用于编译同源 WASM WebP 编码器，不阻断 EasyMDE/PhotoSwipe/内联 JSON）与安全响应头；Cookie SameSite、CSRF/Origin 校验、登录限速保持。
-- **明确不做（PRD 第 19 节）：** 注册、多用户、关注、点赞、评论、转发、私信、通知、草稿、定时发布、标签分类推荐、全文搜索、复杂统计（基础存储统计除外）、第三方登录、富文本、第三方图床、RSS 订阅（2026-12-28 用户决定不需要，已移除）、原图保存/下载、服务端多尺寸衍生、动画保留。
+- **明确不做（PRD 第 19 节）：** 注册、多用户、关注、点赞、评论、转发、私信、通知、草稿、定时发布、标签分类推荐、全文搜索、复杂统计（基础存储统计除外）、第三方登录、富文本、第三方图床、RSS 订阅（2026-12-28 用户决定不需要，已移除）、PWA（同日明确不需要）、手动深浅色开关、原图保存/下载、服务端多尺寸衍生、动画保留。
 
 ### 数据表
 
@@ -104,7 +105,7 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/auth/logout` | POST | 管理员 | 退出登录 |
 | `/api/auth/me` | GET | 管理员 | 检查会话 |
 | `/api/posts` | GET | 公开 | 动态列表（`?cursor=&limit=` 游标分页） |
-| `/api/posts` | POST | 管理员 | 创建并立即发布（`media_ids` 有序列表 + `Idempotency-Key`，重复返回同一动态） |
+| `/api/posts` | POST | 管理员 | 创建并立即发布（`media_ids` 有序列表 + 可选 `post_date` 补发日期 + `Idempotency-Key`，重复返回同一动态；无标题，`title` 仅 API 兼容） |
 | `/api/posts/:id` | GET | 公开 | 动态详情 |
 | `/api/posts/:id` | PUT | 管理员 | 编辑（`media_ids` 混合已有/新上传并按数组顺序排序；移除的图片转 `deleting` 异步清理） |
 | `/api/posts/:id` | DELETE | 管理员 | 删除动态（先软隐藏立即不可见，图片异步清理；重复删除幂等） |
@@ -115,6 +116,7 @@ PRD 四张核心表 `posts` / `media` / `admin_sessions` / `site_settings`，外
 | `/api/settings/cover`、`/api/settings/avatar` | POST / DELETE | 管理员 | 上传/替换/移除封面与头像（单张 WebP，服务端校验大小/尺寸） |
 | `/api/preview` | POST | 管理员 | 编辑器 Markdown 预览（与公开页同一渲染器） |
 | `/api/cleanup` | POST | 管理员 | 手动触发过期会话/暂存/待清理任务处理 |
+| `/admin/export.json`、`/admin/export.md` | GET | 管理员 | 数据导出下载（JSON / Markdown 备份，附件形式） |
 
 ## 备份与恢复
 

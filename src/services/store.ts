@@ -128,6 +128,31 @@ export async function getPost(env: Env, id: string): Promise<PostWithMedia | nul
 /** Admin edit view: same visibility rules (hidden posts are gone). */
 export const getPostForAdmin = getPost;
 
+/**
+ * Every visible post with its ready media, newest first, for the admin
+ * data export. Two queries total (posts + one joined media scan grouped
+ * in memory) — no pagination, no N+1; personal-site scale by design.
+ */
+export async function listAllPostsForExport(env: Env): Promise<PostWithMedia[]> {
+  const [postRows, mediaRows] = await Promise.all([
+    env.DB.prepare(
+      "SELECT * FROM posts WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC",
+    ).all<PostRow>(),
+    env.DB.prepare(
+      `SELECT m.* FROM media m JOIN posts p ON p.id = m.post_id
+       WHERE m.status = 'ready' AND p.deleted_at IS NULL
+       ORDER BY m.sort_order ASC, m.created_at ASC`,
+    ).all<MediaRow>(),
+  ]);
+  const byPost = new Map<string, MediaRow[]>();
+  for (const row of mediaRows.results) {
+    const list = byPost.get(row.post_id) ?? [];
+    list.push(row);
+    byPost.set(row.post_id, list);
+  }
+  return postRows.results.map((post) => ({ ...post, media: byPost.get(post.id) ?? [] }));
+}
+
 export async function getSiteStats(env: Env): Promise<{
   postCount: number;
   imageCount: number;

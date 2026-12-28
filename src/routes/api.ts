@@ -11,6 +11,7 @@ import {
   decodeCursor,
   newId,
   newSessionToken,
+  parsePostDate,
   sha256Hex,
   verifyAdminPassword,
 } from "../lib/util";
@@ -63,9 +64,14 @@ async function readJson(c: AppContext): Promise<Record<string, unknown> | null> 
 
 interface PostInput {
   title: string | null;
+  /** False when the client omitted title entirely (writing desk no
+   * longer sends one): edits then preserve any legacy stored title. */
+  titleProvided: boolean;
   content: string;
   mediaIds: string[];
   idempotencyKey: string | null;
+  /** Explicit backdated 动态日期 (epoch ms), or null = now / keep existing. */
+  postDate: number | null;
 }
 
 function parseMediaIds(body: Record<string, unknown>): string[] | null {
@@ -110,13 +116,46 @@ function validatePostInput(
   const keyRaw = c.req.header("idempotency-key") ?? body.idempotency_key;
   const idempotencyKey =
     typeof keyRaw === "string" && keyRaw.trim() && keyRaw.length <= 128 ? keyRaw.trim() : null;
-  return { title, content, mediaIds, idempotencyKey };
+  const parsedDate = parsePostDate(body.post_date);
+  if (!parsedDate.ok) return { error: parsedDate.error };
+  return {
+    title,
+    titleProvided: titleRaw !== undefined,
+    content,
+    mediaIds,
+    idempotencyKey,
+    postDate: parsedDate.ts,
+  };
 }
 
 async function requestHash(input: PostInput): Promise<string> {
+  // The explicit post date is part of the payload identity: same
+  // idempotency key with a different date is a 409, same date replays.
+  // (Title stays in the hash for API compatibility; the writing desk no
+  // longer sends one, so new posts hash with title: null.)
+  return sha256Hex(
+    JSON.stringify({
+      title: input.title,
+      content: input.content,
+      media_ids: input.mediaIds,
+      post_date: input.postDate,
+    }),
+  );
+}
+
+/** Pre-post_date hash shape, accepted on replay so a publish retried
+ * across the deploy that introduced post_date still returns its post. */
+async function legacyRequestHash(input: PostInput): Promise<string> {
   return sha256Hex(
     JSON.stringify({ title: input.title, content: input.content, media_ids: input.mediaIds }),
   );
+}
+
+async function hashMatches(input: PostInput, stored: string | null): Promise<boolean> {
+  if (!stored) return true;
+  if (stored === (await requestHash(input))) return true;
+  // Legacy hashes predate post_date; only honour them for undated posts.
+  return input.postDate === null && stored === (await legacyRequestHash(input));
 }
 
 /**
@@ -299,7 +338,7 @@ api.post("/posts", requireAdminApi, async (c) => {
       .bind(input.idempotencyKey)
       .first<PostRow>();
     if (existing) {
-      if (existing.publish_request_hash && existing.publish_request_hash !== hash) {
+      if (!(await hashMatches(input, existing.publish_request_hash))) {
         return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
       }
       const post = await getPost(c.env, existing.id);
@@ -313,12 +352,13 @@ api.post("/posts", requireAdminApi, async (c) => {
 
   const postId = newId();
   const now = Date.now();
+  const createdAt = input.postDate ?? now;
   const statements = [
     c.env.DB.prepare(
       `INSERT INTO posts (id, title, content, created_at, updated_at,
                           publish_idempotency_key, publish_request_hash)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(postId, input.title, input.content, now, now, input.idempotencyKey, hash),
+    ).bind(postId, input.title, input.content, createdAt, now, input.idempotencyKey, hash),
     ...input.mediaIds.flatMap((id, index) => {
       const row = resolved.pending.get(id)!;
       return [
@@ -338,7 +378,7 @@ api.post("/posts", requireAdminApi, async (c) => {
         .bind(input.idempotencyKey)
         .first<PostRow>();
       if (winner) {
-        if (winner.publish_request_hash && winner.publish_request_hash !== hash) {
+        if (!(await hashMatches(input, winner.publish_request_hash))) {
           return fail(c, 409, "idempotency_conflict", "幂等键已用于不同的发布内容。");
         }
         const post = await getPost(c.env, winner.id);
@@ -366,9 +406,14 @@ api.put("/posts/:id", requireAdminApi, async (c) => {
   const removed = existing.media.filter((m) => !keptIds.has(m.id));
   const now = Date.now();
   const statements = [
-    c.env.DB.prepare("UPDATE posts SET title = ?, content = ?, updated_at = ? WHERE id = ?").bind(
-      input.title,
+    c.env.DB.prepare(
+      "UPDATE posts SET title = ?, content = ?, created_at = ?, updated_at = ? WHERE id = ?",
+    ).bind(
+      input.titleProvided ? input.title : existing.title,
       input.content,
+      // No explicit date on edit keeps the post where it is; clearing
+      // the picker never silently moves a post to "now".
+      input.postDate ?? existing.created_at,
       now,
       postId,
     ),

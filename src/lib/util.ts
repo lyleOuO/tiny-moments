@@ -193,6 +193,47 @@ export function groupPostsByDay<T extends { created_at: number }>(
   return groups;
 }
 
+/** First non-empty Markdown line as plain text (share-card title fallback). */
+export function firstLineExcerpt(content: string, maxLength = 60): string {
+  for (const line of content.split(/\r?\n/)) {
+    const text = excerptFromMarkdown(line, maxLength);
+    if (text) return text;
+  }
+  return "";
+}
+
+// ------------------------------------------------- backdated post date
+
+export type PostDateParse =
+  | { ok: true; ts: number | null }
+  | { ok: false; error: string };
+
+const POST_DATE_MIN = Date.UTC(2000, 0, 1);
+const POST_DATE_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const ISO_WITH_OFFSET =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Validate the optional backdated "动态日期" (补发旧照片). Absent / null /
+ * empty means "no explicit date" (publish: now; edit: keep existing).
+ * When present it must be an ISO string carrying a timezone offset, not
+ * in the future (5-minute clock-skew allowance) and not before 2000.
+ */
+export function parsePostDate(value: unknown, now = Date.now()): PostDateParse {
+  if (value === undefined || value === null) return { ok: true, ts: null };
+  if (typeof value !== "string") return { ok: false, error: "动态日期格式不正确。" };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, ts: null };
+  if (!ISO_WITH_OFFSET.test(trimmed)) return { ok: false, error: "动态日期格式不正确。" };
+  const ts = Date.parse(trimmed);
+  if (!Number.isFinite(ts)) return { ok: false, error: "动态日期格式不正确。" };
+  if (ts > now + POST_DATE_FUTURE_SKEW_MS) {
+    return { ok: false, error: "动态日期不能晚于现在" };
+  }
+  if (ts < POST_DATE_MIN) return { ok: false, error: "动态日期不能早于 2000 年。" };
+  return { ok: true, ts };
+}
+
 /** HH:mm in the site timezone (timeline entries sit under a day heading). */
 export function formatTimeOfDay(ts: number, timeZone = "Asia/Shanghai"): string {
   return new Intl.DateTimeFormat("zh-CN", {

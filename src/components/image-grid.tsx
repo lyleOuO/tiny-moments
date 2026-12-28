@@ -89,7 +89,7 @@ export function ImageGrid(props: { post: PostWithMedia; detail?: boolean }) {
   if (media.length === 0) return null;
 
   const altFor = (index: number) =>
-    post.title ? `${post.title} · 图片 ${index + 1}` : `动态图片 ${index + 1}`;
+    `动态图片 ${index + 1}`;
 
   return (
     <div class={gridClass(media.length)} data-lightbox-group>

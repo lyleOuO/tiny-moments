@@ -279,10 +279,7 @@ function mediaHtml(post: ApiPost): string {
   const count = post.media.length;
   const cols = gridColumnsForCount(count);
   const sizes = sizesForCount(count);
-  const altFor = (i: number) =>
-    post.title
-      ? `${escapeHtml(post.title)} · 图片 ${i + 1}`
-      : `动态图片 ${i + 1}`;
+  const altFor = (i: number) => `动态图片 ${i + 1}`;
   const cell = (m: ApiMedia, i: number) => {
     const displayUrl = m.display_url || m.url || m.thumb_url;
     const thumbUrl = m.thumb_url || displayUrl;
@@ -317,14 +314,11 @@ function mediaHtml(post: ApiPost): string {
 
 function cardHtml(post: ApiPost): string {
   const id = escapeHtml(post.id);
-  const title = post.title
-    ? `<h2 class="tm-post-title"><a href="/post/${id}">${escapeHtml(post.title)}</a></h2>`
-    : "";
   // content_html is sanitized by the server-side restricted renderer.
   const body = post.content_html?.trim()
     ? `<div class="tm-markdown">${post.content_html}</div>`
     : "";
-  return `<article class="tm-post" data-post-id="${id}"><div class="tm-post-meta"><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time><a href="/post/${id}" class="tm-post-detail">详情</a></div>${title}${body}${mediaHtml(post)}</article>`;
+  return `<article class="tm-post" data-post-id="${id}"><div class="tm-post-meta"><time class="tm-post-time" datetime="${new Date(post.created_at).toISOString()}">${timeLabel(post.created_at)}</time><a href="/post/${id}" class="tm-post-detail">详情</a></div>${body}${mediaHtml(post)}</article>`;
 }
 
 function appendPost(timeline: HTMLElement, post: ApiPost): void {

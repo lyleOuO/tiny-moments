@@ -7,8 +7,15 @@ export interface PageMeta {
   title: string;
   description: string;
   canonical?: string;
+  /** Share-card fields; default to title/description when omitted. */
+  ogTitle?: string;
+  ogDescription?: string;
   ogImage?: string;
   ogType?: string;
+  /** ISO timestamp for article:published_time (detail pages). */
+  publishedTime?: string;
+  /** Admin / login / 404 pages: keep them out of search indexes. */
+  noindex?: boolean;
 }
 
 /**
@@ -48,12 +55,37 @@ export function Layout(props: {
         />
         <title>{meta.title}</title>
         <meta name="description" content={meta.description} />
+        {/* Browser chrome follows the system scheme, matching the CSS
+            prefers-color-scheme token flip in app.css (no manual toggle,
+            no PWA). Values mirror --tm-bg in both schemes. */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f7" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161412" />
+        {meta.noindex || kind !== "public" ? (
+          <meta name="robots" content="noindex, nofollow" />
+        ) : null}
         {meta.canonical ? <link rel="canonical" href={meta.canonical} /> : null}
-        <meta property="og:title" content={meta.title} />
-        <meta property="og:description" content={meta.description} />
-        <meta property="og:type" content={meta.ogType ?? "website"} />
-        {meta.canonical ? <meta property="og:url" content={meta.canonical} /> : null}
-        {meta.ogImage ? <meta property="og:image" content={meta.ogImage} /> : null}
+        {kind === "public" ? (
+          <>
+            {/* Share card (Open Graph + Twitter). Attribute values are
+                escaped by JSX; admin/login pages emit no OG at all. */}
+            <meta property="og:site_name" content={settings.site_name} />
+            <meta property="og:title" content={meta.ogTitle ?? meta.title} />
+            <meta property="og:description" content={meta.ogDescription ?? meta.description} />
+            <meta property="og:type" content={meta.ogType ?? "website"} />
+            {meta.canonical ? <meta property="og:url" content={meta.canonical} /> : null}
+            {meta.ogImage ? <meta property="og:image" content={meta.ogImage} /> : null}
+            {meta.publishedTime ? (
+              <meta property="article:published_time" content={meta.publishedTime} />
+            ) : null}
+            <meta
+              name="twitter:card"
+              content={meta.ogImage ? "summary_large_image" : "summary"}
+            />
+            <meta name="twitter:title" content={meta.ogTitle ?? meta.title} />
+            <meta name="twitter:description" content={meta.ogDescription ?? meta.description} />
+            {meta.ogImage ? <meta name="twitter:image" content={meta.ogImage} /> : null}
+          </>
+        ) : null}
         <link rel="stylesheet" href={ASSETS.appCss} />
         {kind === "editor" ? <link rel="stylesheet" href={ASSETS.editorCss} /> : null}
       </head>
@@ -125,6 +157,7 @@ export function NotFoundPage(props: { settings: SiteSettings }) {
       meta={{
         title: `页面不存在 · ${props.settings.site_name}`,
         description: "这个页面不存在或已被删除。",
+        noindex: true,
       }}
     >
       <section class="tm-empty">

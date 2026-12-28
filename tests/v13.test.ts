@@ -226,15 +226,15 @@ describe("local draft (PRD 5.3)", () => {
     };
   }
 
-  it("saves/loads title, content and media ids; keys differ per mode", () => {
+  it("saves/loads content, post date and media ids; keys differ per mode", () => {
     const storage = memoryStorage();
     expect(draftKey("new")).not.toBe(draftKey("edit", "p1"));
     expect(
-      saveDraft(draftKey("new"), { title: "t", content: "c", mediaIds: ["m1", "m2"] }, { storage, now: 1000 }),
+      saveDraft(draftKey("new"), { content: "c", postDate: "2020-01-02T03:04", mediaIds: ["m1", "m2"] }, { storage, now: 1000 }),
     ).toBe(true);
     expect(loadDraft(draftKey("new"), { storage, now: 2000 })).toEqual({
-      title: "t",
       content: "c",
+      postDate: "2020-01-02T03:04",
       mediaIds: ["m1", "m2"],
       savedAt: 1000,
     });
@@ -244,7 +244,7 @@ describe("local draft (PRD 5.3)", () => {
 
   it("expires after 7 days and tolerates corrupt data", () => {
     const storage = memoryStorage();
-    saveDraft("k", { title: "", content: "x", mediaIds: [] }, { storage, now: 0 });
+    saveDraft("k", { content: "x", postDate: null, mediaIds: [] }, { storage, now: 0 });
     expect(loadDraft("k", { storage, now: 7 * 24 * 60 * 60 * 1000 + 1 })).toBeNull();
     storage.map.set("k", "{not json");
     expect(loadDraft("k", { storage, now: 0 })).toBeNull();

@@ -131,8 +131,45 @@
     }
   }
 
+  /* Dark mode follows the system only (2026-12-28 owner decision; no
+     manual toggle, no PWA): flip the same tokens, everything else —
+     public feed, admin daisyUI theme mapping, EasyMDE overrides —
+     inherits. Body/muted text keep >= 4.5:1 on the dark background. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --tm-bg: #161412;
+      --tm-surface: #201d1a;
+      --tm-surface-muted: #2a2622;
+      --tm-text: #ece7df;
+      --tm-text-muted: #a89f93;
+      --tm-border: #3a352f;
+      --tm-primary: #14b8a6;
+      --tm-primary-hover: #2dd4bf;
+      --tm-primary-soft: #123b36;
+      --tm-primary-text: #06231f;
+      --tm-danger: #f97066;
+      --tm-danger-hover: #fda29b;
+      --tm-danger-soft: #3a1d1a;
+      --tm-success: #32d583;
+      --tm-success-soft: #123527;
+      --tm-warning: #fdb022;
+      --tm-warning-soft: #3a2c10;
+      --tm-info: #84adff;
+      --tm-info-soft: #1c2b4a;
+      --tm-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+      --tm-shadow-md: 0 8px 24px rgb(0 0 0 / 0.55);
+    }
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    html {
+      color-scheme: dark;
+    }
   }
   body {
     font-family: var(--font-sans);
@@ -617,19 +654,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
   }
-  .tm-post-title {
-    margin-top: var(--tm-space-1);
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.4;
-  }
-  .tm-post-title a {
-    color: var(--tm-text);
-    text-decoration: none;
-  }
-  .tm-post-title a:hover {
-    color: var(--tm-primary);
-  }
   .tm-post-body {
     margin-top: var(--tm-space-2);
   }
@@ -1050,6 +1074,41 @@
     color: var(--tm-text-muted);
     font-size: 0.8rem;
     padding: var(--tm-space-1) var(--tm-space-1) 0;
+  }
+  /* CodeMirror internals follow the tokens too, so the editor has no
+     white residue / invisible cursor in dark mode. */
+  .tm-editor .CodeMirror-cursor {
+    border-left-color: var(--tm-text);
+  }
+  .tm-editor .CodeMirror-selected,
+  .tm-editor .CodeMirror-focused .CodeMirror-selected {
+    background: var(--tm-primary-soft);
+  }
+  .tm-editor .CodeMirror-gutters {
+    background: var(--tm-surface-muted);
+    border-right-color: var(--tm-border);
+  }
+  .tm-editor .cm-header {
+    color: var(--tm-text);
+  }
+  .tm-editor .cm-quote,
+  .tm-editor .cm-comment,
+  .tm-editor .cm-hr {
+    color: var(--tm-text-muted);
+  }
+  .tm-editor .cm-link,
+  .tm-editor .cm-url {
+    color: var(--tm-primary);
+  }
+  .tm-editor .cm-string {
+    color: var(--tm-success);
+  }
+
+  /* Backdated 动态日期 picker sits inline with its clear button. */
+  .tm-date-input {
+    width: auto;
+    flex: 1 1 14rem;
+    max-width: 20rem;
   }
 
   /* Drag-to-reorder feedback in the upload queue. */

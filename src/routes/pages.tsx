@@ -3,9 +3,16 @@ import { AdminShell } from "../components/admin-shell";
 import { CoverProfile } from "../components/cover-profile";
 import { Layout, NotFoundPage } from "../components/layout";
 import { PostCard } from "../components/post-card";
+import {
+  buildExportJson,
+  buildExportMarkdown,
+  exportFilename,
+} from "../lib/export-data";
 import { resolveVersions } from "../lib/images";
 import {
+  dayKey,
   excerptFromMarkdown,
+  firstLineExcerpt,
   formatDateTime,
   groupPostsByDay,
   jsonForHtml,
@@ -16,6 +23,7 @@ import {
   getSettings,
   getSiteStats,
   getStorageStats,
+  listAllPostsForExport,
   listPosts,
   mediaUrls,
 } from "../services/store";
@@ -50,7 +58,15 @@ pages.get("/", async (c) => {
         title: settings.site_name,
         description: settings.site_description || settings.site_name,
         canonical: `${origin}/`,
-        ogImage: settings.cover ? `${origin}${settings.cover.url}` : undefined,
+        ogTitle: settings.site_name,
+        ogDescription: settings.site_description || settings.site_name,
+        ogType: "website",
+        // Cover first, avatar fallback, neither -> no og:image at all.
+        ogImage: settings.cover
+          ? `${origin}${settings.cover.url}`
+          : settings.avatar
+            ? `${origin}${settings.avatar.url}`
+            : undefined,
       }}
     >
       <CoverProfile
@@ -106,10 +122,14 @@ pages.get("/post/:id", async (c) => {
   const post = await getPost(c.env, c.req.param("id"));
   if (!post) return c.html(<NotFoundPage settings={settings} />, 404);
   const origin = new URL(c.req.url).origin;
-  const description = excerptFromMarkdown(post.content) || settings.site_description;
-  const title = post.title
-    ? `${post.title} · ${settings.site_name}`
+  const shareDescription =
+    excerptFromMarkdown(post.content, 120) || settings.site_description || "图片动态";
+  const description =
+    excerptFromMarkdown(post.content) || settings.site_description || shareDescription;
+  const title = firstLineExcerpt(post.content)
+    ? `${firstLineExcerpt(post.content)} · ${settings.site_name}`
     : `${settings.site_name} · ${formatDateTime(post.created_at)}`;
+  const firstMedia = post.media[0];
   return c.html(
     <Layout
       settings={settings}
@@ -118,8 +138,17 @@ pages.get("/post/:id", async (c) => {
         title,
         description,
         canonical: `${origin}/post/${post.id}`,
+        ogTitle: firstLineExcerpt(post.content) || settings.site_name,
+        ogDescription: shareDescription,
         ogType: "article",
-        ogImage: post.media[0] ? `${origin}/media/${post.media[0].id}/display` : undefined,
+        publishedTime: new Date(post.created_at).toISOString(),
+        ogImage: firstMedia
+          ? `${origin}${mediaUrls(firstMedia).displayUrl}`
+          : settings.cover
+            ? `${origin}${settings.cover.url}`
+            : settings.avatar
+              ? `${origin}${settings.avatar.url}`
+              : undefined,
       }}
     >
       <nav aria-label="返回">
@@ -289,7 +318,7 @@ pages.get("/admin", async (c) => {
               <ul class="divide-y divide-base-300">
                 {posts.map((p) => {
                   const label =
-                    p.title || excerptFromMarkdown(p.content, 60) || "（图片动态）";
+                    excerptFromMarkdown(p.content, 60) || p.title || "（图片动态）";
                   return (
                     <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
                       <div class="flex min-w-0 flex-col">
@@ -395,6 +424,23 @@ pages.get("/admin", async (c) => {
           </div>
         </section>
 
+        <section class="card mt-4 border border-base-300 bg-base-100">
+          <div class="card-body">
+            <h2 class="card-title text-lg">数据导出</h2>
+            <p class="text-sm opacity-60">
+              导出全部未删除动态与站点设置，用于备份或迁移。图片本体不打包，导出文件里是线上图片链接（JSON 另含 R2 key 与尺寸信息）；不包含密码与任何密钥。
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <a class="btn btn-outline min-h-11" href="/admin/export.json" download>
+                导出 JSON
+              </a>
+              <a class="btn btn-outline min-h-11" href="/admin/export.md" download>
+                导出 Markdown
+              </a>
+            </div>
+          </div>
+        </section>
+
         <dialog id="delete-dialog" class="modal" aria-labelledby="delete-dialog-title">
           <div class="modal-box">
             <h3 id="delete-dialog-title" class="text-lg font-bold">
@@ -424,12 +470,45 @@ pages.get("/admin", async (c) => {
   );
 });
 
+/**
+ * Admin data export (backup): JSON / Markdown downloads of every visible
+ * post. Login required exactly like the other admin pages; responses are
+ * attachments, never cached, and carry no secrets (see export-data.ts).
+ */
+async function serveExport(c: Context<{ Bindings: Env }>, ext: "json" | "md") {
+  if (!(await isAdmin(c))) return c.redirect("/login");
+  const settings = await getSettings(c.env);
+  const posts = await listAllPostsForExport(c.env);
+  const origin = new URL(c.req.url).origin;
+  const exportedAt = Date.now();
+  const filename = exportFilename(dayKey(exportedAt, settings.site_timezone), ext);
+  const headers = {
+    "content-disposition": `attachment; filename="${filename}"`,
+    "cache-control": "no-store",
+    "x-robots-tag": "noindex, nofollow",
+  };
+  if (ext === "json") {
+    return c.body(JSON.stringify(buildExportJson(settings, posts, origin, exportedAt), null, 2), 200, {
+      ...headers,
+      "content-type": "application/json; charset=utf-8",
+    });
+  }
+  return c.body(buildExportMarkdown(settings, posts, origin, exportedAt), 200, {
+    ...headers,
+    "content-type": "text/markdown; charset=utf-8",
+  });
+}
+
+pages.get("/admin/export.json", (c) => serveExport(c, "json"));
+pages.get("/admin/export.md", (c) => serveExport(c, "md"));
+
 interface EditorInitial {
   mode: "new" | "edit";
   post: {
     id: string;
-    title: string;
     content: string;
+    /** Epoch ms; the editor prefills the 动态日期 input from this. */
+    created_at: number;
     media: { id: string; url: string; display_size: number | null; thumb_size: number | null }[];
   } | null;
 }
@@ -461,17 +540,24 @@ function EditorPage(props: { settings: SiteSettings; initial: EditorInitial }) {
             </span>
           </div>
           <div>
-            <label class="tm-label" for="editor-title">
-              标题（可选）
+            <label class="tm-label" for="editor-date">
+              动态日期（可选）
             </label>
-            <input
-              id="editor-title"
-              name="title"
-              maxlength={120}
-              placeholder="给这篇动态起个标题"
-              value={initial.post?.title ?? ""}
-              class="tm-input"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                id="editor-date"
+                name="post_date"
+                type="datetime-local"
+                class="tm-input tm-date-input"
+                aria-describedby="editor-date-hint"
+              />
+              <button type="button" class="tm-btn tm-btn-ghost" id="editor-date-clear">
+                清除
+              </button>
+            </div>
+            <p class="mt-1 text-sm opacity-70" id="editor-date-hint">
+              补发旧照片时填写，留空为现在。动态会按这个日期进入时间线与日期分组。
+            </p>
           </div>
 
           <div class="tm-write">
@@ -568,8 +654,8 @@ pages.get("/admin/posts/:id/edit", async (c) => {
         mode: "edit",
         post: {
           id: post.id,
-          title: post.title ?? "",
           content: post.content,
+          created_at: post.created_at,
           media: post.media.map((m) => {
             const resolved = resolveVersions(m);
             return {
