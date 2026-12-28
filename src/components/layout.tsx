@@ -98,8 +98,28 @@ export function Layout(props: {
             <script src={ASSETS.appJs} defer></script>
           </>
         ) : null}
-        {kind === "editor" ? <script src={ASSETS.editorJs} defer></script> : null}
-        {kind === "admin" ? <script src={ASSETS.adminJs} defer></script> : null}
+        {kind === "editor" || kind === "admin" ? (
+          <>
+            {/* WASM WebP encoder URLs (iOS Safari Canvas cannot encode
+                WebP); loaded lazily by image-compress.ts only when the
+                native probe fails and an image is picked. */}
+            <script
+              type="application/json"
+              id="tm-assets"
+              dangerouslySetInnerHTML={{
+                __html: jsonForHtml({
+                  webpEncoderJs: ASSETS.webpEncoderJs,
+                  webpWasm: ASSETS.webpWasm,
+                  webpWasmSimd: ASSETS.webpWasmSimd,
+                }),
+              }}
+            />
+            <script
+              src={kind === "editor" ? ASSETS.editorJs : ASSETS.adminJs}
+              defer
+            ></script>
+          </>
+        ) : null}
         {kind === "login" ? <script src={ASSETS.loginJs} defer></script> : null}
       </body>
     </html>

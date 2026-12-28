@@ -64,6 +64,8 @@ V1.3 相对 V1.2 的主要变更（工程边界与 UI 规范层，含参数拍�
 
 ---
 
+> **V1.3 修订说明（iOS Safari WebP 编码回退）**：真机验证发现 iOS Safari 的 Canvas 不支持 WebP 编码，原「不支持 WebP 编码时阻止上传」定版会阻断 iPhone 发布。修订为：原生 Canvas 支持 WebP 编码时直接编码；不支持时在选图时懒加载 @jsquash/webp（libwebp WASM，构建期打包、Workers Assets 同源分发、不用 CDN）完成 display / thumb / 封面 / 头像的 WebP 编码，质量循环降档与全部上限不变。仍只存 WebP、不回退 JPEG / 原图；仅当原生与 WASM 编码都失败时才阻止并给出可操作提示。CSP `script-src` 增加 `'wasm-unsafe-eval'` 以允许编译同源 WASM，其余策略不变。编辑器首屏不加载 WASM 编码器。
+
 ## 1. 产品概述
 
 Tiny Moments 是一个部署在 Cloudflare 上的极简个人动态网站，体验类似微博的个人时间线，但不包含社交功能。

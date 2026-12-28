@@ -16,7 +16,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -38,6 +38,9 @@ function readManifest() {
     editorCss: "/dist/editor.css",
     adminJs: "/dist/admin.js",
     loginJs: "/dist/login.js",
+    webpEncoderJs: "/dist/webp-encoder.js",
+    webpWasm: "/dist/webp_enc.wasm",
+    webpWasmSimd: "/dist/webp_enc_simd.wasm",
   };
   if (!existsSync(manifestPath)) return fallback;
   const text = readFileSync(manifestPath, "utf8");
@@ -62,6 +65,9 @@ export const ASSETS = {
   editorCss: ${JSON.stringify(assets.editorCss)},
   adminJs: ${JSON.stringify(assets.adminJs)},
   loginJs: ${JSON.stringify(assets.loginJs)},
+  webpEncoderJs: ${JSON.stringify(assets.webpEncoderJs)},
+  webpWasm: ${JSON.stringify(assets.webpWasm)},
+  webpWasmSimd: ${JSON.stringify(assets.webpWasmSimd)},
 } as const;
 `;
   writeFileSync(manifestPath, body);
@@ -96,7 +102,7 @@ function buildCss(assets) {
 
 async function buildJs(assets) {
   mkdirSync(distDir, { recursive: true });
-  removeMatching(/^(app|admin|login)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$/);
+  removeMatching(/^(app|admin|login|webp-encoder|chunk)(-[A-Za-z0-9]+)?\.js$|^(lightbox|editor)(-[A-Za-z0-9]+)?\.(js|css)$|^webp_enc(_simd)?-[A-Za-z0-9]+\.wasm$/);
   const result = await esbuild.build({
     entryPoints: CLIENT_ENTRIES.map((name) => join(root, "src", "client", `${name}.ts`)),
     bundle: true,
@@ -125,15 +131,68 @@ async function buildJs(assets) {
   }
 }
 
+/**
+ * WASM WebP encoder fallback chunk (iOS Safari has no Canvas WebP
+ * encoding). Bundled separately as ESM with code splitting (the codec
+ * glue loads on demand) and loaded lazily by image-compress.ts only
+ * after the native probe fails. The .wasm files are copied into
+ * public/dist with content-hashed names; their URLs reach the browser
+ * via the #tm-assets JSON block. Never a CDN.
+ */
+async function buildWebpEncoder(assets) {
+  const result = await esbuild.build({
+    entryPoints: [join(root, "src", "client", "webp-encoder.ts")],
+    bundle: true,
+    minify: true,
+    format: "esm",
+    splitting: true,
+    target: ["es2020", "safari15", "chrome90"],
+    entryNames: "[name]-[hash]",
+    chunkNames: "chunk-[hash]",
+    outdir: distDir,
+    metafile: true,
+    logLevel: "info",
+  });
+  const entry = Object.entries(result.metafile.outputs).find(
+    ([, meta]) => meta.entryPoint?.endsWith("src/client/webp-encoder.ts"),
+  );
+  if (!entry) throw new Error("esbuild did not emit webp-encoder.js");
+  assets.webpEncoderJs = `/dist/${entry[0].split("/").pop()}`;
+
+  const codecDir = join(
+    root,
+    "node_modules",
+    "@jsquash",
+    "webp",
+    "codec",
+    "enc",
+  );
+  for (const [source, key, label] of [
+    ["webp_enc.wasm", "webpWasm", "webp_enc"],
+    ["webp_enc_simd.wasm", "webpWasmSimd", "webp_enc_simd"],
+  ]) {
+    const sourcePath = join(codecDir, source);
+    const hash = createHash("sha256")
+      .update(readFileSync(sourcePath))
+      .digest("hex")
+      .slice(0, 10);
+    const fileName = `${label}-${hash}.wasm`;
+    copyFileSync(sourcePath, join(distDir, fileName));
+    assets[key] = `/dist/${fileName}`;
+  }
+}
+
 const assets = readManifest();
 if (mode === "all") {
   rmSync(distDir, { recursive: true, force: true });
   buildCss(assets);
   await buildJs(assets);
+  await buildWebpEncoder(assets);
 } else if (mode === "css") {
   buildCss(assets);
 } else if (mode === "js") {
   await buildJs(assets);
+  await buildWebpEncoder(assets);
 } else {
   console.error(`Unknown mode: ${mode} (expected all|css|js)`);
   process.exit(1);

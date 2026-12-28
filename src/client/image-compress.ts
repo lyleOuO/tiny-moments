@@ -9,10 +9,12 @@
  * strips all EXIF / GPS metadata and preserves transparency. The original
  * file is never uploaded.
  *
- * Only WebP is stored (PRD 10.4): a browser that cannot encode WebP is
- * blocked with a clear message — there is no JPEG / original fallback.
- * HEIC/HEIF/AVIF go through a decode probe; animated images keep only
- * their first frame, with a warning.
+ * Only WebP is stored (PRD 10.4): native Canvas WebP encoding is used
+ * when available; browsers without it (iOS Safari) lazily load a WASM
+ * libwebp encoder chunk (webp-encoder.ts) instead. There is still no
+ * JPEG / original fallback — if both encoders fail the image is blocked
+ * with a clear, actionable message. HEIC/HEIF/AVIF go through a decode
+ * probe; animated images keep only their first frame, with a warning.
  */
 
 export const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
@@ -331,13 +333,108 @@ export function supportsWebpEncode(): Promise<boolean> {
   return webpProbe;
 }
 
-const WEBP_UNSUPPORTED_MESSAGE =
-  "当前浏览器不支持 WebP 编码，无法发布图片，请换用新版 Safari / Chrome。";
+const WEBP_ENCODE_FAILED_MESSAGE =
+  "图片压缩失败：当前浏览器无法完成 WebP 编码。请检查网络后重试；若仍失败，可换一张图片，或在电脑浏览器上发布。";
 
-async function requireWebpEncode(): Promise<void> {
-  if (!(await supportsWebpEncode())) {
-    throw new ImageCompressError(WEBP_UNSUPPORTED_MESSAGE);
+// ------------------------------------------------- WASM encoder fallback
+// iOS Safari Canvas cannot encode WebP. When the native probe fails we
+// lazily load the @jsquash/webp WASM encoder chunk (hashed URLs from the
+// #tm-assets JSON block, served by Workers Assets — never a CDN). The
+// chunk registers window.__tmWebpEncode; nothing loads on first screen.
+
+interface WasmWebpUrls {
+  plain: string;
+  simd: string;
+}
+type WasmWebpEncode = (
+  imageData: ImageData,
+  quality: number,
+  urls: WasmWebpUrls,
+) => Promise<ArrayBuffer>;
+
+declare global {
+  interface Window {
+    __tmWebpEncode?: WasmWebpEncode;
   }
+}
+
+interface EncoderAssets {
+  webpEncoderJs?: string;
+  webpWasm?: string;
+  webpWasmSimd?: string;
+}
+
+let wasmEncoderPromise: Promise<{ encode: WasmWebpEncode; urls: WasmWebpUrls }> | null =
+  null;
+
+function loadWasmEncoder(): Promise<{ encode: WasmWebpEncode; urls: WasmWebpUrls }> {
+  if (wasmEncoderPromise) return wasmEncoderPromise;
+  wasmEncoderPromise = (async () => {
+    let assets: EncoderAssets = {};
+    try {
+      const el = document.getElementById("tm-assets");
+      if (el?.textContent) assets = JSON.parse(el.textContent) as EncoderAssets;
+    } catch {
+      assets = {};
+    }
+    const { webpEncoderJs, webpWasm, webpWasmSimd } = assets;
+    if (!webpEncoderJs || !webpWasm || !webpWasmSimd) {
+      throw new ImageCompressError(WEBP_ENCODE_FAILED_MESSAGE);
+    }
+    const urls = { plain: webpWasm, simd: webpWasmSimd };
+    if (!window.__tmWebpEncode) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new ImageCompressError(WEBP_ENCODE_FAILED_MESSAGE)),
+          30_000,
+        );
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        window.addEventListener("tm:webp-encoder-ready", done, { once: true });
+        const script = document.createElement("script");
+        script.type = "module";
+        script.src = webpEncoderJs;
+        script.onerror = () => {
+          clearTimeout(timer);
+          reject(new ImageCompressError(WEBP_ENCODE_FAILED_MESSAGE));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    if (!window.__tmWebpEncode) {
+      throw new ImageCompressError(WEBP_ENCODE_FAILED_MESSAGE);
+    }
+    return { encode: window.__tmWebpEncode, urls };
+  })().catch((error) => {
+    wasmEncoderPromise = null;
+    throw error;
+  });
+  return wasmEncoderPromise;
+}
+
+/** Yield so the "压缩中" status can paint before a heavy WASM encode. */
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function encodeCanvasWebpWasm(
+  canvas: HTMLCanvasElement,
+  quality: number,
+): Promise<Blob> {
+  const { encode, urls } = await loadWasmEncoder();
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new ImageCompressError("浏览器不支持 Canvas 图片处理。");
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  await yieldToUi();
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await encode(imageData, quality, urls);
+  } catch {
+    throw new ImageCompressError(WEBP_ENCODE_FAILED_MESSAGE);
+  }
+  return new Blob([buffer], { type: "image/webp" });
 }
 
 function canvasToBlob(
@@ -376,14 +473,21 @@ async function encodeWebpToTarget(
   qualityFloor: number,
   targetBytes: number,
 ): Promise<Blob> {
+  const native = await supportsWebpEncode();
   let last: Blob | null = null;
   for (const quality of qualitySteps(startQuality, qualityFloor)) {
-    const blob = await canvasToBlob(canvas, "image/webp", quality);
+    let blob: Blob | null;
+    if (native) {
+      blob = await canvasToBlob(canvas, "image/webp", quality);
+      if (blob && blob.type !== "image/webp") {
+        // Probe said yes but encoding fell back: use the WASM encoder.
+        blob = await encodeCanvasWebpWasm(canvas, quality);
+      }
+    } else {
+      blob = await encodeCanvasWebpWasm(canvas, quality);
+    }
     if (!blob || blob.size === 0) {
       throw new ImageCompressError("图片压缩失败，请重试。");
-    }
-    if (blob.type !== "image/webp") {
-      throw new ImageCompressError(WEBP_UNSUPPORTED_MESSAGE);
     }
     last = blob;
     if (blob.size <= targetBytes) return blob;
@@ -583,7 +687,6 @@ export async function compressImage(
 ): Promise<CompressedImage> {
   const rejected = describeOriginalRejected(file);
   if (rejected) throw new ImageCompressError(rejected);
-  await requireWebpEncode();
 
   const warnings: string[] = [];
   try {
@@ -673,7 +776,6 @@ export async function compressSiteAsset(
 ): Promise<SiteAsset> {
   const rejected = describeOriginalRejected(file);
   if (rejected) throw new ImageCompressError(rejected);
-  await requireWebpEncode();
 
   const decoded = await decodeChecked(file);
   try {

@@ -9,13 +9,15 @@ const app = new Hono<{ Bindings: Env }>();
 
 /**
  * Security headers (PRD v1.3 5.1). Scripts are same-origin only (inline
- * JSON data blocks are not executable); styles allow inline because
- * EasyMDE/PhotoSwipe set element styles at runtime. Images allow blob:
- * for editor previews and data: for placeholders.
+ * JSON data blocks are not executable); 'wasm-unsafe-eval' permits
+ * compiling the same-origin WASM WebP encoder used on iOS Safari (no
+ * Canvas WebP encoding) without allowing JS eval. Styles allow inline
+ * because EasyMDE/PhotoSwipe set element styles at runtime. Images
+ * allow blob: for editor previews and data: for placeholders.
  */
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",

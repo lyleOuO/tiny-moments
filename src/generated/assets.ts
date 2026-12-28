@@ -6,8 +6,11 @@ export const ASSETS = {
   appJs: "/dist/app-6TFBSTFC.js",
   lightboxJs: "/dist/lightbox-KJ25SODW.js",
   lightboxCss: "/dist/lightbox-HNR6ZPV2.css",
-  editorJs: "/dist/editor-L6A2DSPI.js",
+  editorJs: "/dist/editor-WS6IPLYI.js",
   editorCss: "/dist/editor-LCI4KVG7.css",
-  adminJs: "/dist/admin-6W5C43FC.js",
+  adminJs: "/dist/admin-AQOI7BHM.js",
   loginJs: "/dist/login-FHEKDWRR.js",
+  webpEncoderJs: "/dist/webp-encoder-OLM66XZU.js",
+  webpWasm: "/dist/webp_enc-b6085bb670.wasm",
+  webpWasmSimd: "/dist/webp_enc_simd-39c279269e.wasm",
 } as const;
