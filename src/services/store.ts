@@ -23,7 +23,7 @@ import type { Env, MediaRow, PendingUploadRow, PostRow, SiteAsset, SiteSettings 
 
 // ---------------------------------------------------------------- settings
 
-function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar" | "background"): SiteSettings["cover"] {
+function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar"): SiteSettings["cover"] {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<SiteAsset>;
@@ -51,7 +51,7 @@ function parseSiteAsset(raw: string | undefined, kind: "cover" | "avatar" | "bac
 
 export async function getSettings(env: Env): Promise<SiteSettings> {
   const rows = await env.DB.prepare(
-    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur', 'appearance_primary')",
+    "SELECT key, value FROM site_settings WHERE key IN ('site_name', 'site_description', 'site_timezone', 'cover_media', 'avatar_media', 'appearance_primary')",
   ).all<{ key: string; value: string }>();
   const map = new Map(rows.results.map((r) => [r.key, r.value]));
   return {
@@ -60,14 +60,11 @@ export async function getSettings(env: Env): Promise<SiteSettings> {
     site_timezone: map.get("site_timezone") || "Asia/Shanghai",
     cover: parseSiteAsset(map.get("cover_media"), "cover"),
     avatar: parseSiteAsset(map.get("avatar_media"), "avatar"),
-    background: parseSiteAsset(map.get("background_media"), "background"),
-    // Appearance sliders (2026-12-29): stored as plain site_settings
-    // keys (no migration); anything missing/illegal normalises to the
-    // defaults that reproduce the pre-settings look.
+    // Appearance = primary colour only (background image and its
+    // sliders removed 2026-12-29; legacy background_media /
+    // appearance_veil|panel|blur keys are ignored here and swept by
+    // runCleanup).
     appearance: normalizeAppearance({
-      veil: map.get("appearance_veil"),
-      panel: map.get("appearance_panel"),
-      blur: map.get("appearance_blur"),
       primary: map.get("appearance_primary"),
     }),
   };
@@ -86,14 +83,11 @@ export async function setSetting(env: Env, key: string, value: string | null): P
     .run();
 }
 
-/** Persist appearance sliders (already normalised by the caller). */
+/** Persist appearance (primary colour, already normalised). */
 export async function setAppearance(
   env: Env,
   appearance: AppearanceSettings,
 ): Promise<void> {
-  await setSetting(env, "appearance_veil", String(appearance.veil));
-  await setSetting(env, "appearance_panel", String(appearance.panel));
-  await setSetting(env, "appearance_blur", String(appearance.blur));
   await setSetting(env, "appearance_primary", appearance.primary);
 }
 
@@ -220,6 +214,8 @@ export interface PhotoWallItem {
   media: MediaRow;
   postId: string;
   postCreatedAt: number;
+  /** Post body (Markdown) for the lightbox caption excerpt. */
+  postContent: string;
   /** 'public' | 'private' — private items only reach the admin. */
   visibility: string;
 }
@@ -252,14 +248,14 @@ export async function listPhotos(
   const where = clauses.join(" AND ");
   const [rows, countRow] = await Promise.all([
     env.DB.prepare(
-      `SELECT m.*, p.created_at AS post_created_at, p.visibility AS post_visibility
+      `SELECT m.*, p.created_at AS post_created_at, p.visibility AS post_visibility, p.content AS post_content
        FROM media m JOIN posts p ON p.id = m.post_id
        WHERE ${where}
        ORDER BY p.created_at DESC, p.id DESC, m.sort_order ASC, m.id ASC
        LIMIT ?`,
     )
       .bind(...binds, limit + 1)
-      .all<MediaRow & { post_created_at: number; post_visibility: string }>(),
+      .all<MediaRow & { post_created_at: number; post_visibility: string; post_content: string }>(),
     env.DB.prepare(
       `SELECT COUNT(*) AS n FROM media m JOIN posts p ON p.id = m.post_id
        WHERE m.status = 'ready' AND p.deleted_at IS NULL${
@@ -275,6 +271,7 @@ export async function listPhotos(
       media: row,
       postId: row.post_id,
       postCreatedAt: row.post_created_at,
+      postContent: row.post_content ?? "",
       visibility: row.post_visibility,
     })),
     nextCursor:
@@ -460,11 +457,7 @@ export async function isKeyReferenced(env: Env, r2Key: string): Promise<boolean>
     .first<{ id: string }>();
   if (pending) return true;
   const settings = await getSettings(env);
-  return (
-    settings.cover?.key === r2Key ||
-    settings.avatar?.key === r2Key ||
-    settings.background?.key === r2Key
-  );
+  return settings.cover?.key === r2Key || settings.avatar?.key === r2Key;
 }
 
 /**
@@ -534,7 +527,6 @@ export interface StorageStats extends StorageSummary {
   cleanupTasks: number;
   coverBytes: number;
   avatarBytes: number;
-  backgroundBytes: number;
 }
 
 /** Admin storage statistics from D1 metadata (PRD 10.8). */
@@ -563,10 +555,9 @@ export async function getStorageStats(env: Env): Promise<StorageStats> {
     .reduce((sum, r) => sum + r.n, 0);
   const coverBytes = settings.cover?.size ?? 0;
   const avatarBytes = settings.avatar?.size ?? 0;
-  const backgroundBytes = settings.background?.size ?? 0;
   return {
     ...summary,
-    totalBytes: summary.totalBytes + coverBytes + avatarBytes + backgroundBytes,
+    totalBytes: summary.totalBytes + coverBytes + avatarBytes,
     postCount: posts?.n ?? 0,
     pendingUploads: pendingCount,
     pendingMedia: pendingCount + countBy("pending"),
@@ -575,7 +566,6 @@ export async function getStorageStats(env: Env): Promise<StorageStats> {
     cleanupTasks: cleanup?.n ?? 0,
     coverBytes,
     avatarBytes,
-    backgroundBytes,
   };
 }
 
@@ -608,7 +598,6 @@ async function referencedKeys(env: Env, now: number): Promise<Set<string>> {
   const settings = await getSettings(env);
   if (settings.cover) referenced.add(settings.cover.key);
   if (settings.avatar) referenced.add(settings.avatar.key);
-  if (settings.background) referenced.add(settings.background.key);
   return referenced;
 }
 
@@ -639,6 +628,45 @@ async function patrolOrphans(env: Env, now: number): Promise<number> {
 }
 
 /**
+ * One-time sweep of the removed background-image feature (2026-12-29):
+ * delete the legacy background_media / appearance_veil|panel|blur
+ * setting keys and, when the stored background object is under
+ * site/background/ and nothing else references it (cover/avatar keys
+ * and live media are checked via deleteR2OrQueue's reference check),
+ * remove that R2 object (queued for retry on failure). Idempotent:
+ * once the keys are gone this is a no-op. The orphan patrol would
+ * also catch the object, this just does it promptly and by name.
+ */
+async function sweepLegacyBackground(env: Env): Promise<number> {
+  const rows = await env.DB.prepare(
+    "SELECT key, value FROM site_settings WHERE key IN ('background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur')",
+  ).all<{ key: string; value: string }>();
+  if (rows.results.length === 0) return 0;
+  let backgroundKey: string | null = null;
+  const raw = rows.results.find((r) => r.key === "background_media")?.value;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<SiteAsset>;
+      if (typeof parsed.key === "string" && parsed.key.startsWith("site/background/")) {
+        backgroundKey = parsed.key;
+      }
+    } catch {
+      // Unparseable legacy value: just drop the keys below.
+    }
+  }
+  for (const row of rows.results) {
+    await setSetting(env, row.key, null);
+  }
+  if (backgroundKey) {
+    const settings = await getSettings(env);
+    if (settings.cover?.key !== backgroundKey && settings.avatar?.key !== backgroundKey) {
+      await deleteR2OrQueue(env, backgroundKey, "background image feature removed");
+    }
+  }
+  return rows.results.length;
+}
+
+/**
  * Maintenance pass (PRD 10.7/15): expired sessions, expired staging media,
  * deleting/failed media cleanup with retry, queued R2 deletions with
  * attempt cap, and the orphan patrol. Never touches published ready images.
@@ -651,8 +679,15 @@ export async function runCleanup(env: Env): Promise<{
   cleanupTasks: number;
   cleanupRemaining: number;
   orphansRemoved: number;
+  legacyBackgroundKeysRemoved: number;
 }> {
   const now = Date.now();
+  const legacyBackgroundKeysRemoved = await sweepLegacyBackground(env).catch(
+    (error) => {
+      console.error("Legacy background sweep failed", { error: String(error) });
+      return 0;
+    },
+  );
   const sessions = await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?")
     .bind(now)
     .run();
@@ -757,5 +792,6 @@ export async function runCleanup(env: Env): Promise<{
     cleanupTasks: tasksDone,
     cleanupRemaining: remaining?.n ?? 0,
     orphansRemoved,
+    legacyBackgroundKeysRemoved,
   };
 }

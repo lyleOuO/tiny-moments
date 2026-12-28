@@ -550,8 +550,6 @@ export const COVER_MAX_BYTES = 300 * 1024;
 export const AVATAR_MAX_BYTES = 30 * 1024;
 export const COVER_MAX_LONGEST = 1600;
 export const AVATAR_MAX_LONGEST = 512;
-export const BACKGROUND_MAX_BYTES = 500 * 1024;
-export const BACKGROUND_MAX_LONGEST = 1920;
 
 export type SiteAssetValidation =
   | { ok: true; width: number; height: number; size: number }
@@ -561,14 +559,12 @@ export type SiteAssetValidation =
  * dimension hard caps, header-parsed dimensions, declared metadata rechecked. */
 export function validateSiteAsset(
   input: VersionInput,
-  kind: "cover" | "avatar" | "background",
+  kind: "cover" | "avatar",
   declared?: { width?: number; height?: number },
 ): SiteAssetValidation {
-  const label = kind === "cover" ? "封面图" : kind === "avatar" ? "头像" : "背景图";
-  const maxBytes =
-    kind === "cover" ? COVER_MAX_BYTES : kind === "avatar" ? AVATAR_MAX_BYTES : BACKGROUND_MAX_BYTES;
-  const maxLongest =
-    kind === "cover" ? COVER_MAX_LONGEST : kind === "avatar" ? AVATAR_MAX_LONGEST : BACKGROUND_MAX_LONGEST;
+  const label = kind === "cover" ? "封面图" : "头像";
+  const maxBytes = kind === "cover" ? COVER_MAX_BYTES : AVATAR_MAX_BYTES;
+  const maxLongest = kind === "cover" ? COVER_MAX_LONGEST : AVATAR_MAX_LONGEST;
   const result = validateVersion(input, label, maxBytes, maxLongest, maxLongest * maxLongest);
   if (!result.ok) return result;
   const { width, height, size } = result.version;
@@ -585,6 +581,6 @@ export function validateSiteAsset(
 }
 
 /** R2 key for a site asset: site/cover/{asset_id}.webp */
-export function siteAssetKey(kind: "cover" | "avatar" | "background", assetId: string): string {
+export function siteAssetKey(kind: "cover" | "avatar", assetId: string): string {
   return `site/${kind}/${assetId}.webp`;
 }

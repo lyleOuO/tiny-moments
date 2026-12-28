@@ -121,8 +121,7 @@ describe("pinned posts (2026-12-29)", () => {
       site_timezone: "Asia/Shanghai",
       cover: null,
       avatar: null,
-      background: null,
-      appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
+          appearance: { primary: "#0f766e" },
     };
     const json = buildExportJson(settings, [pinned], "https://example.com", 0);
     expect(json.posts[0].pinned).toBe(true);
@@ -197,41 +196,20 @@ describe("year/month archive (2026-12-29)", () => {
   });
 });
 
-describe("background veil + auto-load wiring (2026-12-29)", () => {
+describe("plain background + auto-load wiring (2026-12-29)", () => {
   const css = readFileSync("src/styles/app.css", "utf8");
   const app = readFileSync("src/client/app.ts", "utf8");
   const pages = readFileSync("src/routes/pages.tsx", "utf8");
   const api = readFileSync("src/routes/api.ts", "utf8");
 
-  it("background veil is thin; no whole-column panel over the image", () => {
-    // 2026-12-29: owner felt an extra nested layer hid the image.
-    // The whole-column content panel (header/main/footer translucent
-    // board) is gone; only local cards carry --tm-panel opacity, and
-    // text straight on the image gets a halo instead.
-    expect(css).toContain("filter: saturate(1.02)");
-    expect(css).not.toContain("blur(2px)");
-    expect(css).toContain("--tm-veil: 6%");
-    expect(css).toContain("--tm-veil: 20%");
-    expect(css).toContain("--tm-panel: 82%");
-    expect(css).toContain("--tm-panel: 87%");
-    expect(css).toContain(
-      "background: color-mix(in srgb, var(--tm-bg) var(--tm-veil), transparent)",
-    );
-    // No full-column panel: main/header/footer get no panel surface.
-    expect(css).not.toContain(
-      "background: color-mix(in srgb, var(--tm-bg) var(--tm-panel), transparent)",
-    );
-    expect(css).not.toContain("body.tm-has-bg .tm-main");
-    expect(css).not.toContain("width: calc(100% - 16px)");
-    // Cards still use the slider; exposed text uses the halo.
-    expect(css).toContain(
-      "background: color-mix(in srgb, var(--tm-surface) var(--tm-panel), transparent)",
-    );
-    expect(css).toContain("body.tm-has-bg .tm-profile-meta");
-    expect(css).toContain("text-shadow:");
-    expect(css).toContain("--tm-text-muted: #1f262e");
-    expect(css).not.toContain("var(--tm-bg) 62%");
-    expect(css).not.toContain("var(--tm-bg) 86%");
+  it("no background layer/veil/panel; solid card on plain page bg", () => {
+    // Background image feature removed 2026-12-29 at owner request.
+    expect(css).not.toContain(".tm-bg-layer");
+    expect(css).not.toContain("tm-has-bg");
+    expect(css).not.toContain("--tm-veil");
+    expect(css).not.toContain("--tm-panel");
+    expect(css).not.toContain("--tm-bg-blur");
+    expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
   });
 
   it("archive is one scrolling text row; pinned has no box or title", () => {

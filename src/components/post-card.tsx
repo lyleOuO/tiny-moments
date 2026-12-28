@@ -7,8 +7,7 @@ import { ImageGrid } from "./image-grid";
 
 /**
  * One moment as a card (2026-12-29 卡片式, after the Rin Moments
- * reference): frosted translucent card (solid surface without a
- * background image), small round avatar + site name top-left, pinned /
+ * reference): solid card surface, small round avatar + site name top-left, pinned /
  * private markers top-right, body + image grid (max 3 +N, PhotoSwipe,
  * 「全文」 collapse unchanged), full date-time bottom-left. Pinned and
  * normal posts share the exact same card — only the marker differs.

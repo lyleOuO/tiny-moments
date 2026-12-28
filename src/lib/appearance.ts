@@ -1,45 +1,26 @@
 /**
- * Appearance settings (2026-12-29, 卡片式 + 外观 + 照片墙): background
- * veil opacity, card opacity, backdrop blur and the primary
- * colour, adjustable from the admin 站点 section and applied site-wide
- * through CSS variables injected by the layout.
+ * Appearance settings: the primary colour only, adjustable from the
+ * admin 站点 section and applied site-wide through CSS variables
+ * injected by the layout. (Background image + veil/panel/blur sliders
+ * were removed 2026-12-29 at the owner's request; pages are plain
+ * solid colour and cards are solid surfaces.)
  *
  * Pure and dependency-free so the admin client can reuse the exact same
- * normalisation + variable derivation for its live preview — what the
- * slider shows while dragging is what the server will render after save.
+ * normalisation + variable derivation for its live preview.
  *
- * Defaults reproduce the pre-settings look exactly: veil 6% (dark 20%),
- * card 82% (dark 87%), backdrop blur 3px, primary teal #0f766e
- * (dark #14b8a6). One stored value per slider: the dark scheme derives
- * from it with the same offset the defaults have (veil +14, panel +5),
- * so untouched settings keep the old dark look and a moved slider moves
- * both schemes together. A custom primary is lightened for dark mode;
- * the untouched default keeps its hand-picked dark teal.
+ * Default primary teal #0f766e (dark #14b8a6). A custom primary is
+ * lightened for dark mode; the untouched default keeps its hand-picked
+ * dark teal.
  */
 
 export interface AppearanceSettings {
-  /** Background veil opacity, percent 0–60. */
-  veil: number;
-  /** Card opacity, percent 30–95. */
-  panel: number;
-  /** Backdrop blur over the background image, px 0–12. */
-  blur: number;
   /** Primary colour, lowercase #rrggbb. */
   primary: string;
 }
 
 export const APPEARANCE_DEFAULTS: AppearanceSettings = {
-  veil: 6,
-  panel: 82,
-  blur: 3,
   primary: "#0f766e",
 };
-
-export const APPEARANCE_RANGES = {
-  veil: { min: 0, max: 60 },
-  panel: { min: 30, max: 95 },
-  blur: { min: 0, max: 12 },
-} as const;
 
 /** Preset swatches offered beside the custom colour input. */
 export const PRIMARY_PRESETS: { name: string; value: string }[] = [
@@ -54,21 +35,6 @@ export const PRIMARY_PRESETS: { name: string; value: string }[] = [
 
 const DARK_DEFAULT_PRIMARY = "#14b8a6";
 
-function clampNumber(
-  value: unknown,
-  range: { min: number; max: number },
-  fallback: number,
-): number {
-  const n =
-    typeof value === "number"
-      ? value
-      : typeof value === "string" && value.trim() !== ""
-        ? Number(value)
-        : NaN;
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(range.max, Math.max(range.min, Math.round(n)));
-}
-
 /** Validate a hex colour (#rgb or #rrggbb); null when not a hex colour. */
 export function normalizeHexColor(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -82,18 +48,16 @@ export function normalizeHexColor(value: unknown): string | null {
 }
 
 /**
- * Clamp slider values into range and fall back to defaults for anything
- * missing or illegal (non-numeric, NaN, bad hex). Used identically for
- * stored site_settings values, the save endpoint and the admin preview.
+ * Validate the primary colour, falling back to the default for anything
+ * missing or illegal. Used identically for stored site_settings values,
+ * the save endpoint and the admin preview. Legacy veil/panel/blur keys
+ * in old payloads are ignored.
  */
 export function normalizeAppearance(
   input: Partial<Record<keyof AppearanceSettings, unknown>> | null | undefined,
 ): AppearanceSettings {
   const raw = input ?? {};
   return {
-    veil: clampNumber(raw.veil, APPEARANCE_RANGES.veil, APPEARANCE_DEFAULTS.veil),
-    panel: clampNumber(raw.panel, APPEARANCE_RANGES.panel, APPEARANCE_DEFAULTS.panel),
-    blur: clampNumber(raw.blur, APPEARANCE_RANGES.blur, APPEARANCE_DEFAULTS.blur),
     primary: normalizeHexColor(raw.primary) ?? APPEARANCE_DEFAULTS.primary,
   };
 }
@@ -154,9 +118,6 @@ function ensureReadable(primary: string, surface: string, dark: boolean): string
 }
 
 export interface AppearanceVars {
-  veil: string;
-  panel: string;
-  blur: string;
   primary: string;
   primaryHover: string;
   primarySoft: string;
@@ -164,12 +125,6 @@ export interface AppearanceVars {
 }
 
 function varsFor(appearance: AppearanceSettings, dark: boolean): AppearanceVars {
-  const veil = dark
-    ? Math.min(74, appearance.veil + 14)
-    : appearance.veil;
-  const panel = dark
-    ? Math.min(APPEARANCE_RANGES.panel.max, appearance.panel + 5)
-    : appearance.panel;
   const basePrimary = dark
     ? appearance.primary === APPEARANCE_DEFAULTS.primary
       ? DARK_DEFAULT_PRIMARY
@@ -177,9 +132,6 @@ function varsFor(appearance: AppearanceSettings, dark: boolean): AppearanceVars 
     : appearance.primary;
   const primary = ensureReadable(basePrimary, dark ? "#201d1a" : "#ffffff", dark);
   return {
-    veil: `${veil}%`,
-    panel: `${panel}%`,
-    blur: `${appearance.blur}px`,
     primary,
     primaryHover: dark
       ? mixHex(primary, "#ffffff", 0.18)
@@ -206,9 +158,6 @@ export function appearanceVars(appearance: AppearanceSettings): {
 
 function varBlock(vars: AppearanceVars): string {
   return [
-    `--tm-veil:${vars.veil}`,
-    `--tm-panel:${vars.panel}`,
-    `--tm-bg-blur:${vars.blur}`,
     `--tm-primary:${vars.primary}`,
     `--tm-primary-hover:${vars.primaryHover}`,
     `--tm-primary-soft:${vars.primarySoft}`,
@@ -218,7 +167,7 @@ function varBlock(vars: AppearanceVars): string {
 
 /**
  * The <style> payload the layout injects after app.css. Every value here
- * is a server-clamped number or a validated hex colour, so interpolating
+ * is a validated hex colour, so interpolating
  * it into CSS is safe; the dark block keeps the system-scheme flip.
  */
 export function appearanceCss(appearance: AppearanceSettings): string {

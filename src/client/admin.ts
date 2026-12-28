@@ -150,7 +150,6 @@ interface SiteSettings {
   site_description?: string;
   cover_url?: string | null;
   avatar_url?: string | null;
-  background_url?: string | null;
   [key: string]: unknown;
 }
 
@@ -191,19 +190,16 @@ if (settingsForm) {
   });
 }
 
-// ---- Appearance: sliders + primary colour with live preview ----
-// Dragging applies the same CSS variables the server injects (shared
-// appearanceVars derivation, current colour scheme) to this page, so
-// the card opacity, veil, preview card and primary-coloured controls update
+// ---- Appearance: primary colour with live preview ----
+// Picking a colour applies the same CSS variables the server injects
+// (shared appearanceVars derivation, current colour scheme) to this
+// page, so the preview card and primary-coloured controls update
 // instantly; 保存外观 persists via PUT /api/settings/appearance (the
-// existing admin-session + CSRF pattern). 恢复默认 resets the inputs,
+// existing admin-session + CSRF pattern). 恢复默认 resets the input,
 // previews, and saves in one click.
 const appearanceForm = $<HTMLFormElement>("appearance-form");
 if (appearanceForm) {
   const status = $("appearance-status");
-  const veilInput = $<HTMLInputElement>("appearance-veil");
-  const panelInput = $<HTMLInputElement>("appearance-panel");
-  const blurInput = $<HTMLInputElement>("appearance-blur");
   const colorInput = $<HTMLInputElement>("appearance-primary-color");
   const textInput = $<HTMLInputElement>("appearance-primary-text");
   const swatches = Array.from(
@@ -211,12 +207,7 @@ if (appearanceForm) {
   );
 
   const readAppearance = (): AppearanceSettings =>
-    normalizeAppearance({
-      veil: veilInput?.value,
-      panel: panelInput?.value,
-      blur: blurInput?.value,
-      primary: textInput?.value,
-    });
+    normalizeAppearance({ primary: textInput?.value });
 
   const applyPreview = () => {
     const appearance = readAppearance();
@@ -227,20 +218,10 @@ if (appearanceForm) {
         window.matchMedia("(prefers-color-scheme: dark)").matches);
     const vars = appearanceVars(appearance)[dark ? "dark" : "light"];
     const root = document.documentElement.style;
-    root.setProperty("--tm-veil", vars.veil);
-    root.setProperty("--tm-panel", vars.panel);
-    root.setProperty("--tm-bg-blur", vars.blur);
     root.setProperty("--tm-primary", vars.primary);
     root.setProperty("--tm-primary-hover", vars.primaryHover);
     root.setProperty("--tm-primary-soft", vars.primarySoft);
     root.setProperty("--tm-primary-text", vars.primaryText);
-    const setText = (id: string, text: string) => {
-      const el = $(id);
-      if (el) el.textContent = text;
-    };
-    setText("appearance-veil-value", `${appearance.veil}%`);
-    setText("appearance-panel-value", `${appearance.panel}%`);
-    setText("appearance-blur-value", `${appearance.blur}px`);
     swatches.forEach((swatch) => {
       const active = swatch.dataset.primaryPreset === appearance.primary;
       swatch.classList.toggle("is-active", active);
@@ -254,9 +235,6 @@ if (appearanceForm) {
     applyPreview();
   };
 
-  [veilInput, panelInput, blurInput].forEach((input) =>
-    input?.addEventListener("input", applyPreview),
-  );
   colorInput?.addEventListener("input", () => setPrimary(colorInput.value));
   textInput?.addEventListener("input", () => {
     if (normalizeHexColor(textInput.value)) setPrimary(textInput.value.trim());
@@ -298,9 +276,6 @@ if (appearanceForm) {
 
   $("appearance-reset")?.addEventListener("click", () => {
     const d = appearanceForm.dataset;
-    if (veilInput) veilInput.value = d.defaultVeil ?? "6";
-    if (panelInput) panelInput.value = d.defaultPanel ?? "82";
-    if (blurInput) blurInput.value = d.defaultBlur ?? "3";
     setPrimary(d.defaultPrimary ?? "#0f766e");
     void saveAppearance("已恢复默认外观。");
   });
@@ -320,8 +295,8 @@ function setAssetStatus(message: string, state?: "pending" | "success" | "error"
     : "tm-site-asset-status";
 }
 
-function wireSiteAsset(kind: "cover" | "avatar" | "background"): void {
-  const label = kind === "cover" ? "封面" : kind === "avatar" ? "头像" : "背景图";
+function wireSiteAsset(kind: "cover" | "avatar"): void {
+  const label = kind === "cover" ? "封面" : "头像";
   const fileInput = $<HTMLInputElement>(`${kind}-file`);
   const removeButton = $<HTMLButtonElement>(`${kind}-remove`);
   const preview = $<HTMLImageElement>(`${kind}-preview`);
@@ -412,7 +387,6 @@ function wireSiteAsset(kind: "cover" | "avatar" | "background"): void {
 
 wireSiteAsset("cover");
 wireSiteAsset("avatar");
-wireSiteAsset("background");
 
 // ---- Storage statistics (server-rendered first, refreshed from the API) ----
 interface StorageStats {
@@ -424,7 +398,6 @@ interface StorageStats {
   total_bytes: number;
   cover_bytes?: number;
   avatar_bytes?: number;
-  background_bytes?: number;
   pending_uploads?: number;
   pending_media?: number;
   deleting_media?: number;
@@ -457,9 +430,6 @@ async function refreshStats(): Promise<void> {
     }
     if (stats.avatar_bytes !== undefined) {
       set("stat-avatar", formatBytes(stats.avatar_bytes));
-    }
-    if (stats.background_bytes !== undefined) {
-      set("stat-background", formatBytes(stats.background_bytes));
     }
     if (stats.deleting_media !== undefined) {
       set("stat-deleting", String(stats.deleting_media));

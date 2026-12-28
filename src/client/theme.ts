@@ -14,6 +14,17 @@ export function normalizeThemeChoice(value: string | null): ThemeChoice {
   return value === "light" || value === "dark" ? value : "system";
 }
 
+/** Footer capsule cycle order: 浅色 → 深色 → 跟随系统 → 浅色. */
+export function nextThemeChoice(choice: ThemeChoice): ThemeChoice {
+  return choice === "light" ? "dark" : choice === "dark" ? "system" : "light";
+}
+
+export const THEME_LABELS: Record<ThemeChoice, string> = {
+  light: "浅色",
+  dark: "深色",
+  system: "跟随系统",
+};
+
 export function effectiveTheme(
   choice: ThemeChoice,
   systemDark: boolean,
@@ -44,11 +55,12 @@ function apply(choice: ThemeChoice): void {
       meta.removeAttribute("media");
     });
   document
-    .querySelectorAll<HTMLButtonElement>("[data-theme-choice]")
+    .querySelectorAll<HTMLButtonElement>("[data-theme-cycle]")
     .forEach((button) => {
-      const active = button.dataset.themeChoice === choice;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.dataset.themeCurrent = choice;
+      const label = `明暗模式：${THEME_LABELS[choice]}，点击切换为${THEME_LABELS[nextThemeChoice(choice)]}`;
+      button.setAttribute("aria-label", label);
+      button.title = label;
     });
 }
 
@@ -57,12 +69,10 @@ if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", () => {
     apply(readChoice());
     document
-      .querySelectorAll<HTMLButtonElement>("[data-theme-choice]")
+      .querySelectorAll<HTMLButtonElement>("[data-theme-cycle]")
       .forEach((button) => {
         button.addEventListener("click", () => {
-          const choice = normalizeThemeChoice(
-            button.dataset.themeChoice ?? null,
-          );
+          const choice = nextThemeChoice(readChoice());
           try {
             window.localStorage.setItem(THEME_STORAGE_KEY, choice);
           } catch {

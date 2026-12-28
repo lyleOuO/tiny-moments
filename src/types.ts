@@ -107,9 +107,7 @@ export interface SiteSettings {
   site_timezone: string;
   cover: (SiteAsset & { url: string }) | null;
   avatar: (SiteAsset & { url: string }) | null;
-  /** Full-site background image (2026-12-28); null = plain colour. */
-  background: (SiteAsset & { url: string }) | null;
-  /** Veil / panel opacity, backdrop blur, primary colour (2026-12-29). */
+  /** Primary colour only (background image removed 2026-12-29). */
   appearance: AppearanceSettings;
 }
 

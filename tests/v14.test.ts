@@ -20,8 +20,8 @@ const settings: SiteSettings = {
   site_description: "祝你好运",
   site_timezone: "Asia/Shanghai",
   cover: null,
-  avatar: null, background: null,
-  appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
+  avatar: null,
+  appearance: { primary: "#0f766e" },
 };
 
 function mediaRow(index: number): MediaRow {

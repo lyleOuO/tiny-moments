@@ -25,6 +25,7 @@ import { CoverProfile } from "../src/components/cover-profile";
 import { cardNavigationHref } from "../src/client/app";
 import {
   effectiveTheme,
+  nextThemeChoice,
   normalizeThemeChoice,
 } from "../src/client/theme";
 import type { Env, MediaRow, SiteSettings } from "../src/types";
@@ -42,7 +43,6 @@ const settings: SiteSettings = {
     size: 1000,
     url: "/site/avatar?v=a1",
   },
-  background: null,
   appearance: { ...APPEARANCE_DEFAULTS },
 };
 
@@ -101,10 +101,10 @@ describe("card feed (2026-12-29 卡片式)", () => {
     }
     expect(pages).not.toContain("groupPostsByDay");
     expect(app).not.toContain("dayLabel");
-    // Frosted card: translucent surface + backdrop blur over a
-    // background, solid surface otherwise; body links primary+underline.
-    expect(css).toContain("body.tm-has-bg .tm-post");
-    expect(css).toContain("backdrop-filter: blur(var(--tm-bg-blur))");
+    // Solid card on plain page background (background image removed);
+    // body links primary+underline.
+    expect(css).not.toContain("tm-has-bg");
+    expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
     expect(css).toContain("border-radius: 18px");
     expect(css).toMatch(/\.tm-markdown[^{]*a \{[^}]*color: var\(--tm-primary\)/s);
     expect(css).toContain("text-decoration: underline");
@@ -125,26 +125,32 @@ describe("card feed (2026-12-29 卡片式)", () => {
 });
 
 describe("appearance settings (2026-12-29)", () => {
-  it("defaults reproduce the pre-slider look in both schemes", () => {
+  it("defaults: primary only, teal in both schemes, no veil/panel/blur vars", () => {
     const { light, dark } = appearanceVars(APPEARANCE_DEFAULTS);
-    expect(light).toMatchObject({ veil: "6%", panel: "82%", blur: "3px", primary: "#0f766e" });
-    expect(dark).toMatchObject({ veil: "20%", panel: "87%", blur: "3px", primary: "#14b8a6" });
-    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-veil:6%");
+    expect(light).toMatchObject({ primary: "#0f766e" });
+    expect(dark).toMatchObject({ primary: "#14b8a6" });
+    expect(light).not.toHaveProperty("veil");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain("--tm-primary:#0f766e");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-veil");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-panel");
+    expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain("--tm-bg-blur");
     expect(appearanceCss(APPEARANCE_DEFAULTS)).toContain(
       "@media (prefers-color-scheme:dark)",
     );
   });
 
-  it("clamps slider ranges; illegal values fall back to defaults", () => {
+  it("illegal primary falls back to default; legacy slider fields ignored", () => {
+    expect(normalizeAppearance({ primary: "red" })).toEqual(APPEARANCE_DEFAULTS);
+    expect(normalizeAppearance({ primary: "#12" })).toEqual(APPEARANCE_DEFAULTS);
     expect(
-      normalizeAppearance({ veil: 999, panel: 1, blur: -5, primary: "red" }),
-    ).toEqual({ veil: 60, panel: 30, blur: 0, primary: "#0f766e" });
-    expect(
-      normalizeAppearance({ veil: "abc", panel: undefined, blur: NaN, primary: "#12" }),
-    ).toEqual(APPEARANCE_DEFAULTS);
-    expect(
-      normalizeAppearance({ veil: "30", panel: 80.6, blur: 12, primary: "#BE123C" }),
-    ).toEqual({ veil: 30, panel: 81, blur: 12, primary: "#be123c" });
+      normalizeAppearance({
+        primary: "#BE123C",
+        // @ts-expect-error legacy fields from old payloads are ignored
+        veil: 30,
+        panel: 80,
+        blur: 12,
+      }),
+    ).toEqual({ primary: "#be123c" });
     expect(normalizeHexColor("#abc")).toBe("#aabbcc");
     expect(normalizeHexColor("javascript:alert(1)")).toBeNull();
     expect(normalizeHexColor("#0f766e;}</style><script>")).toBeNull();
@@ -152,15 +158,8 @@ describe("appearance settings (2026-12-29)", () => {
 
   it("custom primary: dark lightens it, small-text contrast stays >= 4.5", () => {
     const { light, dark } = appearanceVars({
-      veil: 30,
-      panel: 80,
-      blur: 8,
       primary: "#facc15", // far too light for link text on white
     });
-    expect(light.veil).toBe("30%");
-    expect(dark.veil).toBe("44%");
-    expect(light.panel).toBe("80%");
-    expect(dark.panel).toBe("85%");
     expect(contrastRatio(light.primary, "#ffffff")).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(dark.primary, "#201d1a")).toBeGreaterThanOrEqual(4.5);
     // A preset that already passes is untouched in light mode.
@@ -169,21 +168,22 @@ describe("appearance settings (2026-12-29)", () => {
     ).toBe("#be123c");
   });
 
-  it("layout injects variables site-wide; footer actions 照片墙 · 明暗开关 · 登录/管理后台", async () => {
+  it("layout injects primary site-wide; footer capsule 照片墙/明暗/登录", async () => {
     const html = await Layout({
       settings: {
         ...settings,
-        appearance: { veil: 30, panel: 80, blur: 8, primary: "#be123c" },
+        appearance: { primary: "#be123c" },
       },
       kind: "public",
       isAdmin: false,
       meta: { title: "t", description: "d" },
       children: "x",
     }).toString();
-    expect(html).toContain("--tm-veil:30%");
-    expect(html).toContain("--tm-panel:80%");
-    expect(html).toContain("--tm-bg-blur:8px");
+    expect(html).not.toContain("--tm-veil");
+    expect(html).not.toContain("--tm-panel");
     expect(html).toContain("--tm-primary:#be123c");
+    expect(html).toContain("tm-footer-capsule");
+    expect(html).toContain("data-theme-cycle");
     expect(html).toContain('href="/photos"');
     expect(html).toContain("照片墙");
     expect(html).toContain('href="/login"');
@@ -199,17 +199,18 @@ describe("appearance settings (2026-12-29)", () => {
       children: "x",
     }).toString();
     expect(adminHtml).toContain('href="/admin"');
-    expect(adminHtml).toContain("管理后台");
+    expect(adminHtml).toContain("管理后台（已登录）");
   });
 
-  it("admin 站点 section has sliders, presets, preview, reset; save endpoint exists", () => {
+  it("admin 站点 section: primary presets/preview/reset only, no sliders/background; save endpoint exists", () => {
     const pages = readFileSync("src/routes/pages.tsx", "utf8");
     const admin = readFileSync("src/client/admin.ts", "utf8");
     const api = readFileSync("src/routes/api.ts", "utf8");
     expect(pages).toContain('id="appearance-form"');
-    expect(pages).toContain('id="appearance-veil"');
-    expect(pages).toContain('id="appearance-panel"');
-    expect(pages).toContain('id="appearance-blur"');
+    expect(pages).not.toContain('id="appearance-veil"');
+    expect(pages).not.toContain('id="appearance-panel"');
+    expect(pages).not.toContain('id="appearance-blur"');
+    expect(pages).not.toContain('id="background-file"');
     expect(pages).toContain("data-primary-preset");
     expect(pages).toContain('id="appearance-primary-color"');
     expect(pages).toContain("tm-appearance-preview");
@@ -224,8 +225,9 @@ describe("appearance settings (2026-12-29)", () => {
     const json = buildExportJson(settings, [], "https://example.com", 0);
     expect(json.site.appearance).toEqual(APPEARANCE_DEFAULTS);
     const md = buildExportMarkdown(settings, [], "https://example.com", 0);
-    expect(md).toContain("外观：遮罩 6%");
-    expect(md).toContain("主色 #0f766e");
+    expect(md).toContain("外观：主色 #0f766e");
+    expect(md).not.toContain("遮罩");
+    expect(json.site).not.toHaveProperty("background");
   });
 });
 
@@ -271,6 +273,10 @@ function makePhotoEnv() {
   media.run("m-secret", "secret", "k4", 0, t(27), "k4t", "k4d", "ready", t(27));
   media.run("m-gone", "gone", "k5", 0, t(29), "k5t", "k5d", "ready", t(29));
   media.run("m-deleting", "new", "k6", 2, t(28), "k6t", "k6d", "deleting", t(28));
+  db.prepare("UPDATE posts SET content = ? WHERE id = 'new'").run(
+    "油菜花开了 **真好看** [链接](https://example.com)",
+  );
+  db.prepare("UPDATE posts SET content = ? WHERE id = 'secret'").run("私密正文");
 
   const DB = {
     prepare(sql: string) {
@@ -332,7 +338,7 @@ describe("photo wall (2026-12-29)", () => {
     expect(decodePhotoCursor("garbage")).toBeNull();
   });
 
-  it("album cell: square crop, lightbox anchor, corner 原动态 + lock badge", async () => {
+  it("album cell: square crop, lightbox anchor with caption data + lock badge, no corner link", async () => {
     const env = makePhotoEnv();
     const { photos } = await listPhotos(env, null, 24, true);
     const secret = photos.find((p) => p.media.id === "m-secret")!;
@@ -344,8 +350,10 @@ describe("photo wall (2026-12-29)", () => {
     expect(html).toContain("data-lightbox-item");
     expect(html).toContain('loading="lazy"');
     expect(html).toContain('width="640"');
-    expect(html).toContain('href="/post/secret"');
-    expect(html).toContain('aria-label="查看原动态"');
+    expect(html).toContain('data-post-url="/post/secret"');
+    expect(html).toContain('data-post-caption="私密正文"');
+    expect(html).toContain("data-post-date=");
+    expect(html).not.toContain("tm-photo-origin");
     expect(html).toContain("tm-photo-lock");
     expect(html).toContain("查看大图（仅自己可见）");
     expect(html).not.toContain("tm-photo-caption");
@@ -356,6 +364,26 @@ describe("photo wall (2026-12-29)", () => {
       timeZone: "Asia/Shanghai",
     }).toString();
     expect(pubHtml).not.toContain("tm-photo-lock");
+    // Caption excerpt is plain text: Markdown/link syntax stripped.
+    expect(pubHtml).toContain('data-post-caption="油菜花开了 真好看 链接"');
+    expect(pubHtml).toContain('data-post-url="/post/new"');
+  });
+
+  it("lightbox caption block: excerpt+date link, updates on slide change", () => {
+    const lightbox = readFileSync("src/client/lightbox.ts", "utf8");
+    expect(lightbox).toContain('name: "tm-caption"');
+    expect(lightbox).toContain("registerElement");
+    expect(lightbox).toContain('pswp.on("change", update)');
+    expect(lightbox).toContain("dataset.postUrl");
+    expect(lightbox).toContain("dataset.postCaption");
+    expect(lightbox).toContain("查看原动态");
+    expect(lightbox).toContain("全文阅读");
+    expect(lightbox).toContain("postTruncated");
+    const css = readFileSync("src/styles/app.css", "utf8");
+    expect(css).toContain(".tm-pswp-caption-link");
+    expect(css).toContain("-webkit-line-clamp: 2");
+    expect(css).toContain("env(safe-area-inset-bottom)");
+    expect(css).not.toContain(".tm-photo-origin");
   });
 
   it("/photos page + internal fragment endpoint, no /api/v1 photo endpoint", () => {
@@ -486,9 +514,13 @@ describe("footer theme switch (2026-12-29)", () => {
     expect(effectiveTheme("system", false)).toBe("light");
     expect(effectiveTheme("light", true)).toBe("light");
     expect(effectiveTheme("dark", false)).toBe("dark");
+    // Capsule cycle: 浅色 → 深色 → 跟随系统 → 浅色.
+    expect(nextThemeChoice("light")).toBe("dark");
+    expect(nextThemeChoice("dark")).toBe("system");
+    expect(nextThemeChoice("system")).toBe("light");
   });
 
-  it("centered three-line footer: intro, powered-by, 照片墙 · switch · 登录 row", async () => {
+  it("centered three-line footer: intro, powered-by, three-icon capsule", async () => {
     const html = await Layout({
       settings,
       kind: "public",
@@ -501,18 +533,22 @@ describe("footer theme switch (2026-12-29)", () => {
     expect(html).toContain("https://muse.ai");
     expect(html).toContain("驱动");
     expect(html).toContain('href="/photos"');
-    expect(html).toContain('class="tm-theme-switch"');
-    expect(html).toContain('data-theme-choice="light"');
-    expect(html).toContain('data-theme-choice="system"');
-    expect(html).toContain('data-theme-choice="dark"');
-    expect(html).toContain('aria-label="跟随系统"');
-    // Order: intro < powered-by < actions row （照片墙 < switch < 登录）;
-    // the old standalone links line is gone, nothing duplicated.
+    expect(html).toContain('class="tm-footer-capsule"');
+    expect(html).toContain("data-theme-cycle");
+    expect(html).toContain("tm-theme-icon-light");
+    expect(html).toContain("tm-theme-icon-dark");
+    expect(html).toContain("tm-theme-icon-system");
+    expect(html).toContain('aria-label="明暗模式：跟随系统，点击切换为浅色"');
+    expect(html).toContain('aria-label="照片墙"');
+    expect(html).toContain('aria-label="登录"');
+    expect(html).not.toContain("data-theme-choice");
+    expect(html).not.toContain("tm-theme-switch");
+    // Order: intro < powered-by < capsule （照片墙 < 明暗 < 登录）.
     expect(html).not.toContain("tm-footer-links");
     expect(html.indexOf("tm-footer-intro")).toBeLessThan(html.indexOf("tm-footer-powered"));
-    expect(html.indexOf("tm-footer-powered")).toBeLessThan(html.indexOf("tm-footer-actions"));
-    expect(html.indexOf('href="/photos"')).toBeLessThan(html.indexOf("tm-theme-switch"));
-    expect(html.indexOf("tm-theme-switch")).toBeLessThan(html.indexOf('href="/login"'));
+    expect(html.indexOf("tm-footer-powered")).toBeLessThan(html.indexOf("tm-footer-capsule"));
+    expect(html.indexOf('href="/photos"')).toBeLessThan(html.indexOf("data-theme-cycle"));
+    expect(html.indexOf("data-theme-cycle")).toBeLessThan(html.indexOf('href="/login"'));
     expect(html.match(/href="\/photos"/g)).toHaveLength(1);
     expect(html.match(/href="\/login"/g)).toHaveLength(1);
     expect(html).toMatch(/<script src="\/dist\/theme-[A-Za-z0-9]+\.js"><\/script>/);
@@ -520,8 +556,9 @@ describe("footer theme switch (2026-12-29)", () => {
     const css = readFileSync("src/styles/app.css", "utf8");
     expect(css).toContain(':root[data-theme="dark"]');
     expect(css).toContain(':root:not([data-theme="light"])');
-    expect(css).toContain(".tm-theme-switch");
-    expect(css).toContain(".tm-footer-actions");
+    expect(css).toContain(".tm-footer-capsule");
+    expect(css).toMatch(/\.tm-footer-capsule-btn \{[^}]*height: 44px/s);
+    expect(css).toContain(':root[data-theme="light"] .tm-theme-icon-light');
     expect(css).toMatch(/\.tm-footer \{[^}]*align-items: center/);
     expect(css).toMatch(/\.tm-footer \{[^}]*text-align: center/);
     const appearance = readFileSync("src/lib/appearance.ts", "utf8");

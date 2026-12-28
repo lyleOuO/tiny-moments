@@ -42,7 +42,6 @@ export function buildExportJson(
       timezone: settings.site_timezone,
       cover: assetExport(settings.cover, origin),
       avatar: assetExport(settings.avatar, origin),
-      background: assetExport(settings.background, origin),
       appearance: settings.appearance,
     },
     posts: posts.map((post) => ({
@@ -97,7 +96,7 @@ export function buildExportMarkdown(
     `- 站点：${origin}/`,
     ...(settings.site_description ? [`- 简介：${settings.site_description}`] : []),
     `- 动态总数：${posts.length}`,
-    `- 外观：遮罩 ${settings.appearance.veil}% · 卡片 ${settings.appearance.panel}% · 背景模糊 ${settings.appearance.blur}px · 主色 ${settings.appearance.primary}`,
+    `- 外观：主色 ${settings.appearance.primary}`,
     "",
     "> 说明：本文件只包含动态文字与图片链接，图片本体未打包，仍存放在站点的 R2 存储中；",
     "> 下方图片为线上绝对链接，站点下线后链接将失效，完整备份请同时备份 R2 对象。",

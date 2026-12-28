@@ -41,8 +41,6 @@ export const COVER_MAX_LONGEST = 1600;
 export const COVER_TARGET_BYTES = 300 * 1024;
 export const AVATAR_SIZE = 512;
 export const AVATAR_TARGET_BYTES = 30 * 1024;
-export const BACKGROUND_MAX_LONGEST = 1920;
-export const BACKGROUND_TARGET_BYTES = 500 * 1024;
 
 export interface CompressedImage {
   display: Blob;
@@ -774,7 +772,7 @@ export async function compressImage(
  */
 export async function compressSiteAsset(
   file: File,
-  kind: "cover" | "avatar" | "background",
+  kind: "cover" | "avatar",
 ): Promise<SiteAsset> {
   const rejected = describeOriginalRejected(file);
   if (rejected) throw new ImageCompressError(rejected);
@@ -783,12 +781,8 @@ export async function compressSiteAsset(
   try {
     const { width, height } = decoded;
     const targetBytes =
-      kind === "cover"
-        ? COVER_TARGET_BYTES
-        : kind === "avatar"
-          ? AVATAR_TARGET_BYTES
-          : BACKGROUND_TARGET_BYTES;
-    const label = kind === "cover" ? "封面" : kind === "avatar" ? "头像" : "背景图";
+      kind === "cover" ? COVER_TARGET_BYTES : AVATAR_TARGET_BYTES;
+    const label = kind === "cover" ? "封面" : "头像";
 
     // Source region + initial output size.
     let sourceX = 0;
@@ -806,11 +800,7 @@ export async function compressSiteAsset(
       outWidth = Math.min(AVATAR_SIZE, side);
       outHeight = outWidth;
     } else {
-      const dims = scaledDimensions(
-        width,
-        height,
-        kind === "background" ? BACKGROUND_MAX_LONGEST : COVER_MAX_LONGEST,
-      );
+      const dims = scaledDimensions(width, height, COVER_MAX_LONGEST);
       outWidth = dims.width;
       outHeight = dims.height;
     }

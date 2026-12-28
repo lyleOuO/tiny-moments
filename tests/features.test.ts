@@ -17,8 +17,7 @@ const settings: SiteSettings = {
   site_timezone: "Asia/Shanghai",
   cover: null,
   avatar: null,
-  background: null,
-  appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
+  appearance: { primary: "#0f766e" },
 };
 
 function mediaRow(partial: Partial<MediaRow>): MediaRow {
@@ -145,10 +144,13 @@ describe("page meta + footer (PRD v1.5: no sharing metadata)", () => {
     }).toString();
     expect(login).toContain("记录日常的小瞬间");
     expect(login).toContain('href="https://muse.ai"');
-    // Login page: no duplicate 登录 link in the footer actions row.
-    expect(login).not.toContain('href="/login"');
+    // Login page: capsule login button highlighted as current page.
+    expect(login).toContain('href="/login"');
+    expect(login).toContain("is-current");
+    expect(login).toContain('aria-label="登录（当前页）"');
     expect(login).toContain('href="/photos"');
-    expect(login).toContain("tm-theme-switch");
+    expect(login).toContain("tm-footer-capsule");
+    expect(login).toContain("data-theme-cycle");
     expect(login).toContain('name="robots" content="noindex, nofollow"');
   });
 });

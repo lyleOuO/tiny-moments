@@ -26,60 +26,66 @@ function webpVp8x(width: number, height: number, padTo = 0): Uint8Array {
   return bytes;
 }
 
-describe("background image (2026-12-28)", () => {
-  it("accepts WebP background within 500 KB / 1920px, rejects beyond", () => {
+describe("background image removed (2026-12-29)", () => {
+  it("cover/avatar validation remains; no background kind anywhere", () => {
     expect(
-      validateSiteAsset({ bytes: webpVp8x(1920, 1080) }, "background", {
-        width: 1920,
-        height: 1080,
+      validateSiteAsset({ bytes: webpVp8x(1600, 900) }, "cover", {
+        width: 1600,
+        height: 900,
       }).ok,
     ).toBe(true);
-    expect(
-      validateSiteAsset({ bytes: webpVp8x(1920, 1080, 500 * 1024 + 1) }, "background").ok,
-    ).toBe(false);
-    expect(validateSiteAsset({ bytes: webpVp8x(2560, 1440) }, "background").ok).toBe(false);
-    expect(siteAssetKey("background", "b1")).toBe("site/background/b1.webp");
+    expect(siteAssetKey("cover", "c1")).toBe("site/cover/c1.webp");
+    expect(siteAssetKey("avatar", "a1")).toBe("site/avatar/a1.webp");
+    const images = readFileSync("src/lib/images.ts", "utf8");
+    expect(images).not.toContain("BACKGROUND_MAX");
+    expect(images).not.toContain('"background"');
   });
 
-  it("settings UI, endpoints and serve route exist", () => {
-    expect(pages).toContain('id="background-file"');
-    expect(pages).toContain('id="background-remove"');
-    expect(pages).toContain('pages.get("/site/background"');
-    expect(api).toContain('api.post("/settings/background", requireAdminApi');
-    expect(api).toContain('api.delete("/settings/background", requireAdminApi');
-    expect(api).toContain("background_url");
+  it("settings UI, endpoints and serve route are gone", () => {
+    expect(pages).not.toContain('id="background-file"');
+    expect(pages).not.toContain('id="background-remove"');
+    expect(pages).not.toContain('"/site/background"');
+    expect(api).not.toContain("/settings/background");
+    expect(api).not.toContain("background_url");
+    expect(api).not.toContain("background_bytes");
+    expect(pages).not.toContain('id="appearance-veil"');
+    expect(pages).not.toContain('id="appearance-panel"');
+    expect(pages).not.toContain('id="appearance-blur"');
+    expect(pages).toContain('id="appearance-primary-color"');
   });
 
-  it("layout renders a fixed dimmed bg layer only when set", () => {
-    expect(layout).toContain("tm-bg-layer");
-    expect(layout).toContain('fetchpriority="low"');
-    expect(css).toContain(".tm-bg-layer");
-    expect(css).toContain("position: fixed");
-    expect(css).toContain("object-fit: cover");
-    // 2026-12-29: no whole-column panel over the image.
-    expect(css).not.toContain("body.tm-has-bg .tm-main");
+  it("no bg layer / halo / frosted card; plain solid page + solid card", () => {
+    expect(layout).not.toContain("tm-bg-layer");
+    expect(layout).not.toContain("tm-has-bg");
+    expect(css).not.toContain(".tm-bg-layer");
+    expect(css).not.toContain("tm-has-bg");
+    expect(css).not.toContain("--tm-veil");
+    expect(css).not.toContain("--tm-panel");
+    expect(css).not.toContain("--tm-bg-blur");
+    expect(css).toMatch(/body \{[^}]*background-color: var\(--tm-bg\)/s);
+    expect(css).toMatch(/\.tm-post \{[^}]*background: var\(--tm-surface\)/s);
   });
 
-  it("export includes the background reference", () => {
+  it("export has no background; appearance is primary only", () => {
     const settings: SiteSettings = {
       site_name: "Tiny Moments",
       site_description: "",
       site_timezone: "Asia/Shanghai",
-      appearance: { veil: 6, panel: 55, blur: 3, primary: "#0f766e" },
+      appearance: { primary: "#0f766e" },
       cover: null,
       avatar: null,
-      background: {
-        key: "site/background/b1.webp",
-        asset_id: "b1",
-        width: 1920,
-        height: 1080,
-        size: 12345,
-        url: "/site/background?v=b1",
-      },
     };
     const out = buildExportJson(settings, [], "https://example.com", 0);
-    expect(out.site.background?.r2_key).toBe("site/background/b1.webp");
-    expect(out.site.background?.url).toBe("https://example.com/site/background?v=b1");
+    expect(out.site).not.toHaveProperty("background");
+    expect(out.site.appearance).toEqual({ primary: "#0f766e" });
+  });
+
+  it("legacy background keys/object are swept by maintenance", () => {
+    const store = readFileSync("src/services/store.ts", "utf8");
+    expect(store).toContain("sweepLegacyBackground");
+    expect(store).toContain('parsed.key.startsWith("site/background/")');
+    expect(store).toContain("legacyBackgroundKeysRemoved");
+    expect(store).not.toContain("'background_media', 'appearance_veil', 'appearance_panel', 'appearance_blur', 'appearance_primary'");
   });
 });
 

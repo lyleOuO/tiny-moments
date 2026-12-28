@@ -40,6 +40,7 @@ function syncDimensions(anchor: HTMLAnchorElement): void {
 
 let lastTrigger: HTMLAnchorElement | null = null;
 let lastGroupCount = 0;
+let lastAnchors: HTMLAnchorElement[] = [];
 
 const lightbox = new PhotoSwipeLightbox({
   gallery: "[data-lightbox-group]",
@@ -72,6 +73,59 @@ lightbox.addFilter("uiElement", (element, data) => {
   return element;
 });
 
+// Photo-wall caption (2026-12-29, Weibo reference): below the image,
+// the owning post's plain-text excerpt + date as one tappable block
+// jumping to the original post; updates as slides change. Feed/detail
+// anchors carry no data-post-url, so the block stays hidden there.
+// Pure-image posts show the date + 查看原动态 instead of an excerpt.
+lightbox.on("uiRegister", () => {
+  lightbox.pswp?.ui?.registerElement({
+    name: "tm-caption",
+    order: 9,
+    isButton: false,
+    appendTo: "wrapper",
+    onInit: (element, pswp) => {
+      element.className = "tm-pswp-caption";
+      const link = document.createElement("a");
+      link.className = "tm-pswp-caption-link";
+      const text = document.createElement("span");
+      text.className = "tm-pswp-caption-text";
+      const meta = document.createElement("span");
+      meta.className = "tm-pswp-caption-meta";
+      link.appendChild(text);
+      link.appendChild(meta);
+      element.appendChild(link);
+      const update = () => {
+        const anchor = lastAnchors[pswp.currIndex];
+        const url = anchor?.dataset.postUrl;
+        if (!url) {
+          element.style.display = "none";
+          return;
+        }
+        element.style.display = "";
+        link.href = url;
+        const caption = anchor.dataset.postCaption?.trim() ?? "";
+        const date = anchor.dataset.postDate ?? "";
+        text.textContent = caption || "查看原动态";
+        const truncated = anchor.dataset.postTruncated === "1";
+        meta.textContent = caption
+          ? truncated
+            ? `${date} · 全文阅读 ›`
+            : `${date} · 查看原动态 ›`
+          : `${date} ›`;
+        link.setAttribute(
+          "aria-label",
+          caption
+            ? `${caption}（${date}，${truncated ? "全文阅读" : "查看原动态"}）`
+            : `查看原动态（${date}）`,
+        );
+      };
+      pswp.on("change", update);
+      update();
+    },
+  });
+});
+
 // Return focus to the clicked thumbnail after closing (PRD 4.5 / 13.4).
 lightbox.on("destroy", () => {
   lastTrigger?.focus({ preventScroll: true });
@@ -91,6 +145,7 @@ window.addEventListener("tm:open-lightbox", (event) => {
   );
   if (anchors.length === 0) return;
   anchors.forEach(syncDimensions);
+  lastAnchors = anchors;
   lastGroupCount = anchors.length;
   lastTrigger = detail.trigger ?? null;
   const index = Math.min(Math.max(detail.index || 0, 0), anchors.length - 1);

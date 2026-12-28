@@ -1,4 +1,5 @@
 import { resolveVersions } from "../lib/images";
+import { excerptFromMarkdown, formatDateTime } from "../lib/util";
 import { mediaUrls, type PhotoWallItem } from "../services/store";
 
 /**
@@ -6,8 +7,10 @@ import { mediaUrls, type PhotoWallItem } from "../services/store";
  * groups newest-first — a left label column (big 「12月」, small year
  * below unless it is the current year) beside a 3-column square-crop
  * grid (object-fit: cover, small gaps, no text inside the grid).
- * Clicking opens PhotoSwipe at the original ratio; a small corner
- * link jumps back to the original post. Private images only ever
+ * Clicking opens PhotoSwipe at the original ratio; the lightbox
+ * shows the post's text excerpt below the image as a tappable block
+ * jumping to the original post (data-post-* on the anchor, rendered
+ * by lightbox.ts). Private images only ever
  * reach the admin and carry a lock corner badge. Auto-load fragments
  * render the same groups; app.ts merges a fragment's first group
  * into the wall's last group when the month continues across pages,
@@ -101,6 +104,11 @@ export function PhotoWallItemView(props: {
   const urls = mediaUrls(m);
   const known = resolved.width && resolved.height;
   const isPrivate = item.visibility === "private";
+  // Short excerpt only (1–2 lines in the lightbox); the full text is
+  // read on the original post via the 全文阅读 entry.
+  const plain = excerptFromMarkdown(item.postContent ?? "", 10000);
+  const caption = excerptFromMarkdown(item.postContent ?? "", 72);
+  const truncated = plain.length > 72;
   const thumbW = resolved.thumbWidth ?? 640;
   const displayW = resolved.width ?? undefined;
   const srcset = resolved.legacy
@@ -120,6 +128,10 @@ export function PhotoWallItemView(props: {
           ? { "data-pswp-known": "1" }
           : { "data-pswp-fallback": "natural" })}
         aria-label={isPrivate ? "查看大图（仅自己可见）" : "查看大图"}
+        data-post-url={`/post/${item.postId}`}
+        data-post-caption={caption}
+        data-post-truncated={truncated ? "1" : undefined}
+        data-post-date={formatDateTime(item.postCreatedAt)}
       >
         <img
           src={urls.thumbUrl}
@@ -149,25 +161,6 @@ export function PhotoWallItemView(props: {
             </svg>
           </span>
         ) : null}
-      </a>
-      <a
-        class="tm-photo-origin"
-        href={`/post/${item.postId}`}
-        aria-label="查看原动态"
-        title="原动态"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M7 17 17 7" />
-          <path d="M8 7h9v9" />
-        </svg>
       </a>
     </figure>
   );
